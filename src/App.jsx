@@ -1214,6 +1214,8 @@ const NAV_GROUPS = [
     { id: "adjustments", label: "Adjustments", icon: "sliders" },
     { id: "vouchers", label: "Payment Vouchers", icon: "voucher" },
     { id: "purchases", label: "Store Purchases", icon: "box" },
+    { id: "purchaseVouchers", label: "Purchase Vouchers", icon: "box" },
+    { id: "rentVouchers", label: "Rent Vouchers", icon: "truck" },
     { id: "paymentsDue", label: "Payments Due", icon: "calendar" },
     { id: "portalRequests", label: "Portal Requests", icon: "users" },
     { id: "cashbook", label: "Cash Book", icon: "cash" },
@@ -1619,6 +1621,7 @@ function Modal({ title, onClose, children, wide }) {
       <div
         role="dialog"
         aria-modal="true"
+        style={wide === "xl" ? { maxWidth: 1180 } : undefined}
         className={`ct-modal-panel w-full ${wide ? "max-w-4xl" : "max-w-lg"} my-4 sm:my-10 bg-white rounded-[22px] shadow-2xl shadow-black/40 ring-1 ring-slate-900/5 overflow-hidden`}
       >
         <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-slate-200">
@@ -11081,6 +11084,8 @@ function App() {
     ),
     vouchers: <VouchersPage currentUser={currentUser} users={users} branches={branches} settings={settings} />,
     purchases: <PurchasesPage currentUser={currentUser} products={products} />,
+    purchaseVouchers: <PurchaseVouchersPage currentUser={currentUser} products={products} settings={settings} />,
+    rentVouchers: <RentVouchersPage currentUser={currentUser} products={products} settings={settings} />,
     profit: currentUser.role === "admin" ? (
       <ProfitPage currentUser={currentUser} products={products} customers={customers} invoices={invoices} payments={payments}
         returns={returns} exchanges={exchanges} promises={promises} transfers={transfers} adjustments={adjustments}
@@ -15002,7 +15007,7 @@ function QrSvg({ text, sizeMm = 20, style }) {
    same time do not overwrite each other's vouchers.
    ============================================================ */
 
-const FIN_KEYS = { vouchers: "ct-vouchers", settings: "ct-fin-settings", closings: "ct-cash-closings", moves: "ct-cash-moves", costs: "ct-cost-rates", portalPay: "ct-portal-payments", portalMsgs: "ct-portal-msgs", portalProfiles: "ct-portal-profiles", deliveryPlans: "ct-delivery-plans", employees: "ct-employees", attendance: "ct-attendance", leaves: "ct-leaves", advances: "ct-advances", salarySheets: "ct-salary-sheets", creditState: "ct-credit-state", creditLog: "ct-credit-log", creditRequests: "ct-credit-requests", urduDict: "ct-urdu-dict", bookingReqs: "ct-booking-requests", website: "ct-website", webReqs: "ct-web-requests", suppliers: "ct-suppliers", purchases: "ct-purchases", rateReqs: "ct-rate-requests" };
+const FIN_KEYS = { vouchers: "ct-vouchers", settings: "ct-fin-settings", closings: "ct-cash-closings", moves: "ct-cash-moves", costs: "ct-cost-rates", portalPay: "ct-portal-payments", portalMsgs: "ct-portal-msgs", portalProfiles: "ct-portal-profiles", deliveryPlans: "ct-delivery-plans", employees: "ct-employees", attendance: "ct-attendance", leaves: "ct-leaves", advances: "ct-advances", salarySheets: "ct-salary-sheets", creditState: "ct-credit-state", creditLog: "ct-credit-log", creditRequests: "ct-credit-requests", urduDict: "ct-urdu-dict", bookingReqs: "ct-booking-requests", website: "ct-website", webReqs: "ct-web-requests", suppliers: "ct-suppliers", purchases: "ct-purchases", rateReqs: "ct-rate-requests", rents: "ct-rent-vouchers", transporters: "ct-transporters" };
 
 const FIN_DEFAULT_SETTINGS = {
   categories: [
@@ -15059,11 +15064,11 @@ Object.entries(FIN_URDU).forEach(([en, ur]) => {
 
 /* ---------------- Store ---------------- */
 
-const finState = { loaded: false, vouchers: [], settings: FIN_DEFAULT_SETTINGS, closings: [], moves: [], costs: {}, portalPay: [], portalMsgs: [], portalProfiles: {}, deliveryPlans: {}, employees: [], attendance: [], leaves: [], advances: [], salarySheets: [], creditState: {}, creditLog: [], creditRequests: [], urduDict: {}, bookingReqs: [], website: {}, webReqs: [], suppliers: [], purchases: [], rateReqs: [] };
+const finState = { loaded: false, vouchers: [], settings: FIN_DEFAULT_SETTINGS, closings: [], moves: [], costs: {}, portalPay: [], portalMsgs: [], portalProfiles: {}, deliveryPlans: {}, employees: [], attendance: [], leaves: [], advances: [], salarySheets: [], creditState: {}, creditLog: [], creditRequests: [], urduDict: {}, bookingReqs: [], website: {}, webReqs: [], suppliers: [], purchases: [], rateReqs: [], rents: [], transporters: [] };
 const finListeners = new Set();
 // Full (all-branch) copies; finState holds the active branch's view.
 const finRaw = {};
-const FIN_BR_ARRAYS = ["vouchers", "closings", "moves", "portalPay", "portalMsgs", "employees", "attendance", "leaves", "advances", "salarySheets", "creditLog", "creditRequests", "bookingReqs", "purchases"];
+const FIN_BR_ARRAYS = ["vouchers", "closings", "moves", "portalPay", "portalMsgs", "employees", "attendance", "leaves", "advances", "salarySheets", "creditLog", "creditRequests", "bookingReqs", "purchases", "rents"];
 function finBrView(name, v) {
   return FIN_BR_ARRAYS.includes(name) && typeof brScopeList === "function" ? brScopeList(v, brScope, name) : v;
 }
@@ -16100,6 +16105,22 @@ function FinSignRow({ items }) {
   );
 }
 
+function vchN(n) { return Math.round(Number(n) || 0).toLocaleString("en-US"); }
+function vchLinkRef(fin, v) {
+  if (v.rentRef) { const r = (fin.rents || []).find((x) => x.id === v.rentRef); if (r) return r.number; }
+  if (v.purchaseRef) { const p = (fin.purchases || []).find((x) => x.id === v.purchaseRef); if (p) return p.number; }
+  return "";
+}
+function VchPrintStamp({ v }) {
+  if (v.status === "Cancelled" || v.status === "Rejected") {
+    return <div style={{ display: "inline-block", border: "2.4px solid #e11d48", color: "#e11d48", fontWeight: 900, letterSpacing: ".12em", fontSize: "1.25em", padding: ".8mm 4mm", borderRadius: "1.6mm", transform: "rotate(-7deg)", textAlign: "center", lineHeight: 1.1 }}>{v.status.toUpperCase()}<div style={{ fontSize: ".5em", letterSpacing: ".03em" }}>{(v.cancellation || v.rejection || {}).reason || ""}</div></div>;
+  }
+  if (v.approval) {
+    return <div style={{ display: "inline-block", border: "2.4px solid #059669", color: "#059669", fontWeight: 900, letterSpacing: ".12em", fontSize: "1.25em", padding: ".8mm 4mm", borderRadius: "1.6mm", transform: "rotate(-7deg)", textAlign: "center", lineHeight: 1.1 }}>{v.status === "Paid" ? "APPROVED · PAID" : "APPROVED"}<div style={{ fontSize: ".52em", letterSpacing: ".03em" }}>{v.approval.by.name} · {fmtDateTime(v.approval.at)}</div></div>;
+  }
+  return <div style={{ display: "inline-block", border: "2.4px solid #d97706", color: "#d97706", fontWeight: 900, letterSpacing: ".1em", fontSize: "1.15em", padding: ".8mm 4mm", borderRadius: "1.6mm", transform: "rotate(-7deg)", textAlign: "center", lineHeight: 1.1 }}>WAITING APPROVAL<div style={{ fontSize: ".55em", letterSpacing: ".03em" }}>Do not pay until approved</div></div>;
+}
+
 function VoucherPaperDoc({ voucher: v, fin, company, size, copies, include, fit }) {
   const settings = fin.settings;
   const plan = finPlanOf(v);
@@ -16107,82 +16128,121 @@ function VoucherPaperDoc({ voucher: v, fin, company, size, copies, include, fit 
   const ap = v.approval;
   const sig = ap && ap.sigId ? finSignatureById(settings, ap.by.key, ap.sigId) : null;
   const showPlan = include.plan !== false && (plan.length > 1 || plan[0].date !== v.date || plan[0].method !== "Cash" || !!ap);
-  const stamp = v.status === "Cancelled" ? "CANCELLED" : v.status === "Rejected" ? "REJECTED" : "";
+  const linked = vchLinkRef(fin, v);
+  const wait = v.status === "Pending";
+  const bad = v.status === "Cancelled" || v.status === "Rejected";
+  const navy = "#0F1B3D", mute = "#64748b", line = "#e2e8f0";
+  const accent = bad ? "#e11d48" : wait ? "#d97706" : navy;
+  const UR = { ...HR_UR, fontSize: ".86em", color: mute, lineHeight: 1 };
+  const cap = (en, ur) => <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: ".66em", fontWeight: 800, color: mute, letterSpacing: ".08em", textTransform: "uppercase" }}><span>{en}</span>{ur && <span style={{ ...UR, textTransform: "none", letterSpacing: 0 }}>{ur}</span>}</div>;
+  const th = { background: "#F1F5F9", fontSize: ".7em", letterSpacing: ".05em", textTransform: "uppercase", color: "#334155", padding: "1.2mm 1.8mm", textAlign: "left", borderBottom: `1.4px solid ${navy}`, fontWeight: 800 };
+  const td = { padding: "1.1mm 1.8mm", borderBottom: `1px solid ${line}`, verticalAlign: "top" };
+  const num = { textAlign: "right", whiteSpace: "nowrap" };
+  const k0 = plan[0] || {};
+  const payRows = plan.length > 1
+    ? [["Method", finMethodSummary(v)], ["Instalments", `${plan.length} × ${fmtMoney(plan[0].amount)}`], ["First", fmtDate(plan[0].date)], ["Last", fmtDate(plan[plan.length - 1].date)]]
+    : [["Method", k0.method === "Bank" ? "Bank transfer" : k0.method], ...(k0.method !== "Cash" ? [["Bank", k0.bankName || k0.accountName || "—"]] : []), ...(k0.method === "Cheque" ? [["Cheque no", k0.chequeNo || "—"], ["Cheque date", fmtDate(k0.date)]] : [["Date", fmtDate(k0.date)]]), ...(k0.toTitle ? [["In name of", k0.toTitle]] : [])];
+  const paidK = plan.filter((k) => k.status === "Paid" && k.paid);
+  const lastPaid = paidK.length ? paidK[paidK.length - 1].paid : null;
+  const signs = [
+    ["Prepared by", "تیار کنندہ", v.createdBy ? v.createdBy.name : "", v.createdAt ? fmtDateTime(v.createdAt) : "", null],
+    ["Approved by", "منظور کنندہ", ap ? ap.by.name : "", ap ? fmtDateTime(ap.at) : "", sig ? sig.dataUrl : null],
+    ["Paid by", "ادا کنندہ", lastPaid ? lastPaid.by.name : "", lastPaid ? fmtDateTime(lastPaid.at) : "", null],
+    ["Received by", "وصول کنندہ", "", "", null],
+  ];
   return (
-    <div style={{ ...printDocStyle(size, false, fit), fontFamily: "Inter, Arial, sans-serif" }}>
+    <div style={{ ...printDocStyle(size, false, fit), fontFamily: "Inter, Arial, sans-serif", color: navy }}>
       <PrintCopyWrap copies={copies} thermal={false}>
         {(copyLabel) => (
-          <div style={{ position: "relative" }}>
-            {stamp && <div style={{ position: "absolute", top: "38%", left: 0, right: 0, textAlign: "center", transform: "rotate(-18deg)", fontSize: "3.6em", fontWeight: 900, color: "rgba(225,29,72,.18)", zIndex: 1, pointerEvents: "none" }}>{stamp}</div>}
-            <FinDocHeader company={company} qrText={include.qr !== false ? finVoucherQrText(v) : ""} title={finVoucherTitle(v)}
-              sub={copyLabel ? (copyLabel === "Customer Copy" ? "Payee Copy" : copyLabel) : ""} />
-            <div style={{ display: "flex", justifyContent: "space-between", gap: "2mm", fontSize: ".95em", marginBottom: "2mm" }}>
-              <div><b>Voucher No:</b> {v.number}</div>
-              {v.costCenter && <div><b>Branch:</b> {v.costCenter}</div>}
-              <div><b>Date:</b> {fmtDate(v.date)}</div>
+          <div style={{ position: "relative", borderLeft: `2.2mm solid ${accent}`, paddingLeft: "3mm" }} data-vch-doc={v.number}>
+            <div style={{ textAlign: "center", fontSize: ".62em", fontWeight: 800, letterSpacing: ".14em", color: "#94a3b8", marginBottom: "1mm" }}>{copyLabel ? (copyLabel === "Customer Copy" ? "PAYEE COPY" : copyLabel.toUpperCase()) : "OFFICE COPY"}</div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "3mm" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "2.4mm", minWidth: 0 }}>
+                {company.logoUrl ? <img src={company.logoUrl} alt="" style={{ width: "11mm", height: "11mm", objectFit: "contain" }} /> : (
+                  <div style={{ width: "11mm", height: "11mm", borderRadius: "2.2mm", background: navy, color: "#F2C14E", fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.2em", flex: "none" }}>{uiInitials(company.companyName)}</div>
+                )}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 900, fontSize: "1.3em", textTransform: "uppercase", lineHeight: 1.05 }}>{company.companyName}</div>
+                  <div style={{ fontSize: ".6em", fontWeight: 800, color: "#047857", letterSpacing: ".12em" }}>CONSTRUCTION MATERIALS SUPPLIER</div>
+                  {(company.companyAddress || company.companyPhone) && <div style={{ fontSize: ".68em", color: mute }}>{[company.companyAddress, company.companyPhone].filter(Boolean).join(" · ")}</div>}
+                </div>
+              </div>
+              {include.qr !== false && <QrSvg text={finVoucherQrText(v)} sizeMm={19} />}
             </div>
-            <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: ".9em", position: "relative", zIndex: 2 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "3mm", marginTop: "2.4mm" }}>
+              <div style={{ background: accent, color: "#fff", fontWeight: 800, fontSize: ".92em", padding: "1.2mm 3mm", borderRadius: "1.4mm", letterSpacing: ".03em", display: "flex", alignItems: "center", gap: "2mm" }}>
+                {finVoucherTitle(v).toUpperCase()}<span style={{ ...HR_UR, fontSize: ".9em", color: "#F2C14E", lineHeight: 1 }}>ادائیگی واؤچر</span>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: "1.25em", fontWeight: 900, lineHeight: 1.1 }}>{v.number}</div>
+                <div style={{ fontSize: ".7em", color: "#475569" }}>Date {fmtDate(v.date)}{v.costCenter ? ` · ${v.costCenter}` : ""}</div>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", border: "1px solid #cbd5e1", borderRadius: "1.8mm", marginTop: "2.4mm", overflow: "hidden" }}>
+              {[["Paid to", "وصول کنندہ", `${v.payee}${v.payeePhone ? ` · ${v.payeePhone}` : ""}`], ["Category", "مد", `${v.categoryName}${v.categoryCode ? ` · ${v.categoryCode}` : ""}`], ["Bill / Receipt", "بل", v.receiptNo || "—"], [linked ? "Linked" : "Branch", linked ? "حوالہ" : "برانچ", linked || v.costCenter || "—"]].map(([en, ur, val], i) => (
+                <div key={en} style={{ padding: "1mm 2.2mm", borderRight: i % 2 === 0 ? `1px solid ${line}` : 0, borderTop: i > 1 ? `1px solid ${line}` : 0, minWidth: 0 }}>
+                  {cap(en, ur)}<div style={{ fontWeight: 800, fontSize: ".92em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{val}</div>
+                </div>
+              ))}
+            </div>
+            <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: ".84em", marginTop: "2.4mm" }}>
               <thead><tr>
-                <th style={{ ...FIN_HEAD, width: "14%" }}>Code</th><th style={FIN_HEAD}>Particulars</th><th style={{ ...FIN_HEAD, width: "13%" }}>Cost Center</th>
-                <th style={{ ...FIN_HEAD, width: "11%" }}>Receipt No</th><th style={{ ...FIN_HEAD, width: "15%" }}>Debit</th><th style={{ ...FIN_HEAD, width: "15%" }}>Credit</th>
+                <th style={{ ...th, width: "15%" }}>Code <span style={{ ...UR, textTransform: "none" }}>کوڈ</span></th>
+                <th style={th}>Particulars <span style={{ ...UR, textTransform: "none" }}>تفصیل</span></th>
+                <th style={{ ...th, ...num, width: "21%" }}>Debit <span style={{ ...UR, textTransform: "none" }}>ڈیبٹ</span></th>
+                <th style={{ ...th, ...num, width: "21%" }}>Credit <span style={{ ...UR, textTransform: "none" }}>کریڈٹ</span></th>
               </tr></thead>
               <tbody>
-                <tr>
-                  <td style={FIN_CELL}>{v.categoryCode || ""}</td>
-                  <td style={FIN_CELL}><b>{v.payee}</b><div style={{ fontSize: ".9em" }}>{v.particulars}</div><div style={{ fontSize: ".82em", color: "#6b7280" }}>{v.categoryName}</div></td>
-                  <td style={FIN_CELL}>{v.costCenter || ""}</td><td style={FIN_CELL}>{v.receiptNo || ""}</td>
-                  <td style={{ ...FIN_CELL, ...FIN_NUM }}>{finMoney2(v.amount)}</td><td style={{ ...FIN_CELL, ...FIN_NUM }}>0.00</td>
-                </tr>
-                <tr>
-                  <td style={FIN_CELL}>{credit.code}</td>
-                  <td style={FIN_CELL}><b>{credit.name}</b>{credit.sub && <div style={{ fontSize: ".9em" }}>{credit.sub}</div>}</td>
-                  <td style={FIN_CELL}>{v.costCenter || ""}</td><td style={FIN_CELL}></td>
-                  <td style={{ ...FIN_CELL, ...FIN_NUM }}>0.00</td><td style={{ ...FIN_CELL, ...FIN_NUM }}>{finMoney2(v.amount)}</td>
-                </tr>
-                <tr>
-                  <td style={{ ...FIN_CELL, textAlign: "right" }} colSpan={4}><b>Total Rs</b></td>
-                  <td style={{ ...FIN_CELL, ...FIN_NUM }}><b>{finMoney2(v.amount)}</b></td><td style={{ ...FIN_CELL, ...FIN_NUM }}><b>{finMoney2(v.amount)}</b></td>
-                </tr>
+                <tr><td style={td}>{v.categoryCode || ""}</td><td style={td}><b>{v.payee}</b>{v.particulars && <div style={{ color: mute, fontSize: ".9em" }}>{v.particulars}</div>}</td><td style={{ ...td, ...num }}>{finMoney2(v.amount)}</td><td style={{ ...td, ...num, color: "#94a3b8" }}>—</td></tr>
+                <tr><td style={td}>{credit.code}</td><td style={td}><b>{credit.name}</b>{credit.sub && credit.sub !== v.particulars && <div style={{ color: mute, fontSize: ".9em" }}>{credit.sub === "Schedule below" ? "See schedule below" : credit.sub}</div>}</td><td style={{ ...td, ...num, color: "#94a3b8" }}>—</td><td style={{ ...td, ...num }}>{finMoney2(v.amount)}</td></tr>
+                <tr style={{ background: "#FFF8E6", fontWeight: 800 }}><td style={{ ...td, ...num, borderBottom: 0 }} colSpan={2}>Total Rs</td><td style={{ ...td, ...num, borderBottom: 0 }}>{finMoney2(v.amount)}</td><td style={{ ...td, ...num, borderBottom: 0 }}>{finMoney2(v.amount)}</td></tr>
               </tbody>
             </table>
-            <div style={{ marginTop: "2mm", fontSize: ".95em" }}><b>Rupees:</b> <u>{finAmountInWords(v.amount)}</u></div>
-
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2.4mm", marginTop: "2.4mm", alignItems: "stretch" }}>
+              <div style={{ borderRadius: "2mm", background: bad ? "#881337" : wait ? "#78350f" : navy, color: "#fff", padding: "2.2mm 3mm" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: ".6em", letterSpacing: ".1em", fontWeight: 800, color: "#cbd5e1" }}><span>AMOUNT</span><span style={{ ...HR_UR, fontSize: "1.2em", letterSpacing: 0, lineHeight: 1 }}>رقم</span></div>
+                <div style={{ fontSize: "1.65em", fontWeight: 900, lineHeight: 1.15 }}>Rs {vchN(v.amount)}</div>
+                <div style={{ fontSize: ".62em", color: "#F2C14E", fontWeight: 800, lineHeight: 1.3 }}>{finAmountInWords(v.amount)}</div>
+              </div>
+              <div style={{ border: "1px solid #cbd5e1", borderRadius: "2mm", padding: "1.6mm 2.6mm", fontSize: ".78em" }}>
+                {payRows.map(([l, val]) => <div key={l} style={{ display: "flex", justifyContent: "space-between", gap: "2mm", padding: ".3mm 0" }}><span style={{ color: mute }}>{l}</span><b style={{ textAlign: "right" }}>{val}</b></div>)}
+              </div>
+            </div>
             {showPlan && (
-              <div style={{ marginTop: "2.5mm" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1mm" }}>
-                  <b style={{ fontSize: ".95em" }}>{ap ? `Payment Schedule (${plan.length} ${plan.length > 1 ? "kisht" : "payment"})` : "Kishtein — cashier ki tajweez (admin approval baqi)"}</b>
-                  {ap && v.status !== "Cancelled" && <span style={{ border: "2px solid #059669", color: "#059669", fontWeight: 900, letterSpacing: ".08em", padding: ".4mm 2.5mm", borderRadius: "1.2mm", transform: "rotate(-5deg)", fontSize: ".95em" }}>APPROVED</span>}
+              <div style={{ marginTop: "2.4mm" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: ".72em", fontWeight: 800, letterSpacing: ".05em", marginBottom: ".8mm" }}>
+                  <span>{ap ? `PAYMENT SCHEDULE · ${plan.length} ${plan.length > 1 ? "INSTALMENTS" : "PAYMENT"}` : `PROPOSED SCHEDULE · ${plan.length} ${plan.length > 1 ? "INSTALMENTS" : "PAYMENT"} · NOT YET APPROVED`}</span>
+                  <span style={{ ...UR, fontSize: "1.1em" }}>{plan.length > 1 ? "قسطیں" : "ادائیگی کا شیڈول"}</span>
                 </div>
-                <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: ".86em" }}>
-                  <thead><tr>
-                    <th style={{ ...FIN_HEAD, width: "6%" }}>#</th><th style={{ ...FIN_HEAD, width: "15%" }}>Mahina</th><th style={{ ...FIN_HEAD, width: "15%" }}>Date</th>
-                    <th style={{ ...FIN_HEAD, width: "17%" }}>Raqam</th><th style={FIN_HEAD}>Kaise</th><th style={{ ...FIN_HEAD, width: "17%" }}>{ap ? "Status / Sign" : "Payee sign"}</th>
-                  </tr></thead>
+                <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: ".8em" }}>
+                  <thead><tr><th style={{ ...th, width: "7%" }}>#</th><th style={{ ...th, width: "20%" }}>Date</th><th style={th}>Method</th><th style={{ ...th, ...num, width: "21%" }}>Amount</th><th style={{ ...th, width: "21%" }}>Status</th></tr></thead>
                   <tbody>
                     {plan.map((k, i) => (
                       <tr key={k.id}>
-                        <td style={FIN_CELL}>{i + 1}</td><td style={FIN_CELL}>{finMonthLabel(k.date)}</td><td style={FIN_CELL}>{fmtDate(k.date)}</td>
-                        <td style={{ ...FIN_CELL, ...FIN_NUM }}>{finMoney2(k.amount)}</td><td style={FIN_CELL}>{finKishtMethodText(k)}</td>
-                        <td style={FIN_CELL}>{k.status === "Paid" && k.paid ? `Paid ✓ ${fmtDate(k.paid.date)}` : ""}</td>
+                        <td style={td}>{i + 1}</td><td style={td}>{fmtDate(k.date)}</td><td style={td}>{finKishtMethodText(k)}</td>
+                        <td style={{ ...td, ...num }}>{finMoney2(k.amount)}</td>
+                        <td style={td}>{k.status === "Paid" && k.paid ? <span style={{ background: "#DCFCE7", color: "#047857", fontWeight: 800, borderRadius: "3mm", padding: ".2mm 1.6mm", fontSize: ".9em", whiteSpace: "nowrap" }}>PAID {fmtDate(k.paid.date)}</span> : <span style={{ color: mute }}>{ap ? "Due" : "—"}</span>}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             )}
-
-            {v.status === "Cancelled" && v.cancellation && (
-              <div style={{ marginTop: "2mm", color: "#be123c", fontSize: ".86em" }}><b>Cancelled:</b> {v.cancellation.reason}</div>
-            )}
-
-            <FinSignRow items={[
-              { label: "Prepared By", top: v.createdBy ? v.createdBy.name : "", bold: true },
-              { label: "Approved By", img: sig ? sig.dataUrl : "", top: ap ? `${ap.by.name} · ${fmtDateTime(ap.at)}` : "" },
-              { label: "Paid By (Cashier)" },
-              { label: "Received By (Payee)" },
-            ]} />
-            <div style={{ marginTop: "3mm", paddingTop: "1mm", borderTop: "1px dashed #cbd5e1", display: "flex", justifyContent: "space-between", gap: "3mm", fontSize: ".7em", color: "#64748b" }}>
-              <span>Approval aur payment sirf QR scan se check hogi — kagaz ka sign kafi nahi.</span>
+            <div style={{ textAlign: "right", marginTop: "2.4mm", paddingRight: "2mm" }}><VchPrintStamp v={v} /></div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "3mm", marginTop: "3mm" }}>
+              {signs.map(([en, ur, nm, when, img]) => (
+                <div key={en} style={{ textAlign: "center", fontSize: ".72em" }}>
+                  <div style={{ height: "9mm", display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center" }}>
+                    {img && <img src={img} alt="" style={{ height: "6mm", maxWidth: "100%", objectFit: "contain" }} />}
+                    {nm && <b style={{ fontSize: "1.05em" }}>{nm}</b>}
+                    {when && <span style={{ color: mute, fontSize: ".86em" }}>{when}</span>}
+                  </div>
+                  <div style={{ borderTop: `1.2px solid ${navy}`, paddingTop: ".8mm", fontWeight: 800, display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1mm" }}><span>{en}</span><span style={{ ...UR, fontSize: "1em" }}>{ur}</span></div>
+                </div>
+              ))}
+            </div>
+            <div style={{ marginTop: "2.4mm", paddingTop: "1mm", borderTop: "1px dashed #cbd5e1", display: "flex", justifyContent: "space-between", gap: "3mm", fontSize: ".6em", color: mute }}>
+              <span>Scan the QR to check approval and payment — a paper signature alone is not enough.</span>
               <span style={{ whiteSpace: "nowrap" }}>Printed {fmtDateTime(new Date().toISOString())} · v{finRev(v)}</span>
             </div>
           </div>
@@ -16195,45 +16255,54 @@ function VoucherPaperDoc({ voucher: v, fin, company, size, copies, include, fit 
 function VoucherThermalDoc({ voucher: v, company, size, copies, include }) {
   const plan = finPlanOf(v);
   const ap = v.approval;
+  const paidK = plan.filter((k) => k.status === "Paid" && k.paid);
+  const lastPaid = paidK.length ? paidK[paidK.length - 1].paid : null;
+  const rule = { borderTop: "1px dashed #000", margin: "1.6mm 0" };
   return (
-    <div style={printDocStyle(size, false, true)}>
+    <div style={{ ...printDocStyle(size, false, true), fontFamily: "Inter, Arial, sans-serif" }}>
       <PrintCopyWrap copies={copies} thermal>
         {(copyLabel) => (
           <div>
-            <div style={{ textAlign: "center", fontWeight: 700, fontSize: "1.15em" }}>{company.companyName}</div>
-            {company.companyPhone && <div style={{ textAlign: "center" }}>Ph: {company.companyPhone}</div>}
-            <PrintRule />
-            <div style={{ textAlign: "center", fontWeight: 700 }}>{finVoucherTitle(v).toUpperCase()}</div>
-            {copyLabel && <div style={{ textAlign: "center" }}>{copyLabel === "Customer Copy" ? "Payee Copy" : copyLabel}</div>}
-            {v.status === "Cancelled" && <div style={{ textAlign: "center", fontWeight: 700 }}>*** CANCELLED ***</div>}
+            <div style={{ textAlign: "center", fontWeight: 800, fontSize: "1.2em" }}>{String(company.companyName || "").toUpperCase()}</div>
+            {(company.companyAddress || company.companyPhone) && <div style={{ textAlign: "center", fontSize: ".9em" }}>{[company.companyAddress, company.companyPhone].filter(Boolean).join(" · ")}</div>}
+            <div style={rule} />
+            <div style={{ textAlign: "center", fontWeight: 800 }}>{finVoucherTitle(v).toUpperCase()}</div>
+            <div style={{ textAlign: "center", ...HR_UR, fontSize: ".95em" }}>ادائیگی واؤچر</div>
+            {copyLabel && <div style={{ textAlign: "center", fontSize: ".85em" }}>{copyLabel === "Customer Copy" ? "Payee Copy" : copyLabel}</div>}
+            {(v.status === "Cancelled" || v.status === "Rejected") && <div style={{ textAlign: "center", fontWeight: 800 }}>*** {v.status.toUpperCase()} ***</div>}
+            {v.status === "Pending" && <div style={{ textAlign: "center", fontWeight: 800, border: "1px solid #000", margin: "1mm 0" }}>WAITING APPROVAL — DO NOT PAY</div>}
             <PrintRow l="Voucher" v={v.number} />
             <PrintRow l="Date" v={fmtDate(v.date)} />
-            <PrintRule />
-            <div><b>{v.payee}</b>{v.payeePhone ? ` · ${v.payeePhone}` : ""}</div>
-            <div>{v.categoryName}</div>
+            <div style={rule} />
+            <PrintRow l="Paid to" v={v.payee} />
+            <PrintRow l="Category" v={`${v.categoryName}${v.categoryCode ? ` · ${v.categoryCode}` : ""}`} />
             {v.particulars && <div>{v.particulars}</div>}
-            <PrintRule />
-            <PrintRow l="AMOUNT" v={`Rs ${finMoney2(v.amount)}`} bold big />
-            <div style={{ fontSize: ".9em" }}>{finAmountInWords(v.amount)}</div>
-            {include.plan !== false && (
+            <div style={{ fontSize: "1.45em", fontWeight: 800, textAlign: "center", border: "1.5px solid #000", borderRadius: "1.4mm", padding: "1.2mm 0", margin: "1.6mm 0" }}>Rs {vchN(v.amount)}</div>
+            <div style={{ textAlign: "center", fontSize: ".82em" }}>{finAmountInWords(v.amount)}</div>
+            <div style={rule} />
+            {include.plan !== false && plan.length > 1 ? (
               <>
-                <PrintRule />
-                <div style={{ fontWeight: 700 }}>{ap ? "SCHEDULE (APPROVED)" : "KISHTEIN (approval baqi)"}</div>
+                <div style={{ fontWeight: 800 }}>{ap ? "INSTALMENTS (APPROVED)" : "INSTALMENTS (NOT YET APPROVED)"}</div>
                 {plan.map((k, i) => (
                   <div key={k.id}>
                     <PrintRow l={`${i + 1}. ${fmtDate(k.date)}`} v={finMoney2(k.amount)} />
-                    <div style={{ fontSize: ".88em" }}>{finKishtMethodText(k)}{k.status === "Paid" ? " · PAID" : ""}</div>
+                    <div style={{ fontSize: ".86em" }}>{finKishtMethodText(k)}{k.status === "Paid" ? " · PAID" : ""}</div>
                   </div>
                 ))}
               </>
+            ) : (
+              <>
+                <PrintRow l="Method" v={finKishtMethodText(plan[0])} />
+                <PrintRow l="Status" v={v.status === "Paid" && lastPaid ? `PAID ✓ ${fmtDateTime(lastPaid.at)}` : t(FIN_STATUS_LABEL[v.status] || v.status)} />
+              </>
             )}
-            <PrintRule />
-            <div>Prepared: {v.createdBy ? v.createdBy.name : ""}</div>
-            {ap && <div>Approved: {ap.by.name} · {fmtDateTime(ap.at)}</div>}
-            {["Approved By", "Paid By (Cashier)", "Received By (Payee)"].map((l) => (
-              <div key={l} style={{ marginTop: "7mm", borderTop: "1px solid #000", width: "75%", marginInline: "auto", textAlign: "center", paddingTop: "1mm" }}>{l}</div>
-            ))}
+            <div style={rule} />
+            <PrintRow l="Prepared" v={v.createdBy ? v.createdBy.name : ""} />
+            <PrintRow l="Approved" v={ap ? `${ap.by.name} · ${fmtDateTime(ap.at)}` : "—"} />
+            <PrintRow l="Paid by" v={lastPaid ? lastPaid.by.name : "—"} />
+            <div style={{ marginTop: "9mm", borderTop: "1px solid #000", width: "80%", marginInline: "auto", textAlign: "center", paddingTop: "1mm" }}>Received by (Payee) · <span style={{ ...HR_UR }}>وصول کنندہ</span></div>
             {include.qr !== false && <div style={{ display: "flex", justifyContent: "center", marginTop: "3mm" }}><QrSvg text={finVoucherQrText(v)} sizeMm={size === "t58" ? 26 : 30} /></div>}
+            <div style={{ textAlign: "center", fontSize: ".78em", marginTop: "1mm" }}>Scan to check · v{finRev(v)}</div>
           </div>
         )}
       </PrintCopyWrap>
@@ -16292,7 +16361,7 @@ function KishtSlipPaperDoc({ voucher: v, kishtId, company, size, copies, fit }) 
               <div><b>Date:</b> {fmtDate(k.paid ? k.paid.date : todayISO())}</div>
             </div>
             <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: ".9em" }}>
-              <thead><tr><th style={FIN_HEAD}>Payee</th><th style={{ ...FIN_HEAD, width: "36%" }}>Kaise</th><th style={{ ...FIN_HEAD, width: "22%" }}>Raqam</th></tr></thead>
+              <thead><tr><th style={FIN_HEAD}>Payee</th><th style={{ ...FIN_HEAD, width: "36%" }}>Method</th><th style={{ ...FIN_HEAD, width: "22%" }}>Amount</th></tr></thead>
               <tbody><tr>
                 <td style={FIN_CELL}><b>{v.payee}</b><div style={{ fontSize: ".9em" }}>{v.particulars || v.categoryName}</div></td>
                 <td style={FIN_CELL}>{finKishtMethodText(k)}{k.method === "Cheque" ? <div>Cheque date {fmtDate(k.date)}</div> : null}</td>
@@ -16301,9 +16370,9 @@ function KishtSlipPaperDoc({ voucher: v, kishtId, company, size, copies, fit }) 
             </table>
             <div style={{ marginTop: "2mm", fontSize: ".95em" }}><b>Rupees:</b> <u>{finAmountInWords(k.amount)}</u></div>
             <div style={{ display: "flex", gap: "2mm", marginTop: "2mm", fontSize: ".86em" }}>
-              <div style={box}><b>Voucher kul:</b> {finMoney2(v.amount)}</div>
-              <div style={box}><b>Pehle diya:</b> {finMoney2(paidBefore)}</div>
-              <div style={box}><b>Baqi:</b> {finMoney2(left)}{next ? ` (${fmtDate(next.date)})` : ""}</div>
+              <div style={box}><b>Voucher total:</b> {finMoney2(v.amount)}</div>
+              <div style={box}><b>Paid before:</b> {finMoney2(paidBefore)}</div>
+              <div style={box}><b>Balance:</b> {finMoney2(left)}{next ? ` (${fmtDate(next.date)})` : ""}</div>
             </div>
             <FinSignRow items={[
               { label: "Approved By", top: v.approval ? `${v.approval.by.name} · ${fmtDate(v.approval.at)}` : "" },
@@ -16311,7 +16380,7 @@ function KishtSlipPaperDoc({ voucher: v, kishtId, company, size, copies, fit }) 
               { label: "Received By (Payee)" },
             ]} />
             <div style={{ marginTop: "3mm", paddingTop: "1mm", borderTop: "1px dashed #cbd5e1", display: "flex", justifyContent: "space-between", fontSize: ".7em", color: "#64748b" }}>
-              <span>Is slip ko voucher ke saath staple karein · QR scan se check karein</span>
+              <span>Staple this slip to the voucher · scan the QR to check</span>
               <span>Printed {fmtDateTime(new Date().toISOString())}</span>
             </div>
           </div>
@@ -16342,9 +16411,9 @@ function KishtSlipThermalDoc({ voucher: v, kishtId, company, size, copies }) {
             <div style={{ fontSize: ".88em" }}>{finAmountInWords(k.amount)}</div>
             {k.method !== "Cash" && <div style={{ fontSize: ".9em" }}>{finKishtMethodText(k)}</div>}
             <PrintRule />
-            <PrintRow l="Voucher kul" v={finMoney2(v.amount)} />
-            <PrintRow l="Baqi" v={finMoney2(left)} />
-            {next && <PrintRow l="Agli kisht" v={fmtDate(next.date)} />}
+            <PrintRow l="Voucher total" v={finMoney2(v.amount)} />
+            <PrintRow l="Balance" v={finMoney2(left)} />
+            {next && <PrintRow l="Next instalment" v={fmtDate(next.date)} />}
             <PrintRule />
             {v.approval && <div>Approved: {v.approval.by.name} {fmtDate(v.approval.at)}</div>}
             {k.paid && <div>Paid by: {k.paid.by.name}</div>}
@@ -16401,7 +16470,7 @@ function purNextNumber(list, dateStr) {
 function supEntries(fin, supId) {
   const sp = (fin.suppliers || []).find((x) => x.id === supId);
   const out = [];
-  (fin.purchases || []).filter((x) => x.supplierId === supId && x.status !== "Cancelled").forEach((x) => out.push({ date: x.date, kind: "Purchase", ref: x.number, note: (x.items || []).map((i) => `${i.name} ${fmtQty(i.qty)} ${i.unit || ""}`).join(", "), debit: Number(x.total) || 0, credit: 0, id: x.id }));
+  (fin.purchases || []).filter((x) => x.supplierId === supId && x.status !== "Cancelled" && !(x.pv && x.status !== "Active")).forEach((x) => out.push({ date: x.date, kind: "Purchase", ref: x.number, note: (x.items || []).map((i) => `${i.name} ${fmtQty(i.qty)} ${i.unit || ""}`).join(", "), debit: Number(x.total) || 0, credit: 0, id: x.id }));
   (fin.vouchers || []).filter((v) => v.supplierId === supId && v.status !== "Cancelled").forEach((v) => finPlanOf(v).filter((k) => k.status === "Paid").forEach((k) => out.push({ date: (k.paid && k.paid.date) || v.date, kind: "Payment", ref: v.number, note: finKishtMethodText(k), debit: 0, credit: Number(k.amount) || 0, id: `${v.id}:${k.id}` })));
   out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   let bal = Number(sp && sp.opening) || 0;
@@ -16420,9 +16489,9 @@ function SupplierDuePanel({ fin, supplierId, exceptVoucherId }) {
   return (
     <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 mb-3 text-[13px]" data-supplier-due="1">
       <div className="flex flex-wrap gap-x-4 gap-y-1 font-semibold">
-        <span className="ct-h">{t("Supplier ka baqi")}: <b className="text-rose-500">{fmtMoney(b.balance)}</b></span>
-        {b.inVouchers > 0 && <span className="text-amber-600">{t("Pehle se voucher mein")}: {fmtMoney(b.inVouchers)}</span>}
-        <span className="text-emerald-600">{t("Voucher ke liye baqi")}: {fmtMoney(b.free)}</span>
+        <span className="ct-h">{t("Supplier balance")}: <b className="text-rose-500">{fmtMoney(b.balance)}</b></span>
+        {b.inVouchers > 0 && <span className="text-amber-600">{t("Already in vouchers")}: {fmtMoney(b.inVouchers)}</span>}
+        <span className="text-emerald-600">{t("Left to pay")}: {fmtMoney(b.free)}</span>
       </div>
       {recent.length > 0 && <div className="mt-1.5 space-y-0.5 ct-t2 text-[12.5px]">{recent.map((x) => <div key={x.id}>📦 {fmtDate(x.date)} · {x.number}{x.billNo ? ` · Bill ${x.billNo}` : ""} · {(x.items || []).map((i) => `${i.name} ${fmtQty(i.qty)} ${i.unit || ""}`).join(", ")} · <b className="ct-h">{fmtMoney(x.total)}</b></div>)}</div>}
     </div>
@@ -16546,7 +16615,7 @@ function PurchasesPage({ currentUser, products }) {
   const [month, setMonth] = useState(hrMonthOf());
   const [modal, setModal] = useState(null);
   if (!fin.loaded) return <HrLoading />;
-  const list = (fin.purchases || []).filter((x) => String(x.date).startsWith(month)).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.number).localeCompare(String(a.number)));
+  const list = (fin.purchases || []).filter((x) => !x.pv && String(x.date).startsWith(month)).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.number).localeCompare(String(a.number)));
   const active = list.filter((x) => x.status !== "Cancelled");
   const monthTotal = roundMoney(active.reduce((a, x) => a + (Number(x.total) || 0), 0));
   const sups = (fin.suppliers || []).map((sp) => ({ sp, ...supBalance(fin, sp.id) })).sort((a, b) => b.balance - a.balance);
@@ -16616,7 +16685,7 @@ function PurchasesPage({ currentUser, products }) {
   );
 }
 
-function VoucherForm({ fin, currentUser, branches, initial, onClose, onSaved }) {
+function VoucherForm({ fin, currentUser, branches, initial, onClose, onSaved, company }) {
   const settings = fin.settings;
   const editing = !!initial;
   const rule = finApproverRule(settings, currentUser);
@@ -16746,113 +16815,153 @@ function VoucherForm({ fin, currentUser, branches, initial, onClose, onSaved }) 
   }
 
   const planErr = amt > 0 ? finValidatePlan(finCleanPlan(plan), amt, settings, null) : "";
+  const catSel = settings.categories.find((c) => c.id === f.categoryId);
+  const draftPlan = plan.length ? finCleanPlan(plan) : [finNewKisht(f.date || todayISO(), 0, "Cash")];
+  const draft = {
+    id: editing ? initial.id : "draft", number: editing ? initial.number : finNextVoucherNumber(fin.vouchers, f.date || todayISO()),
+    date: f.date || todayISO(), categoryName: catSel ? catSel.name : "", categoryCode: catSel ? catSel.code || "" : "",
+    payee: String(f.payee).trim() || "—", payeePhone: f.payeePhone, particulars: f.particulars, amount: amt, costCenter: f.costCenter, receiptNo: f.receiptNo,
+    plan: draftPlan, status: "Pending", createdBy: finActor(currentUser), createdAt: new Date().toISOString(), approval: null, rev: editing ? finRev(initial) + 1 : 1, supplierId: f.supplierId,
+  };
+  const methods = Array.from(new Set(draftPlan.map((k) => k.method)));
+  const step = (n, l) => <div className="flex items-center gap-2 mt-4 mb-2 text-[11.5px] font-extrabold tracking-wider uppercase" style={{ color: "#B7861F" }}><span className="rounded-full text-white text-[11px] flex items-center justify-center" style={{ width: 20, height: 20, background: "#0F1B3D" }}>{n}</span>{t(l)}</div>;
+  const tile = (on) => ({ border: `1.5px solid ${on ? "#D9A632" : "#e2ded4"}`, background: on ? "#FFF8E6" : "#fff", boxShadow: on ? "0 0 0 3px rgba(242,193,78,.25)" : "none" });
   return (
-    <Modal title={editing ? "Edit Voucher" : "New Voucher"} onClose={onClose} wide>
+    <Modal title={editing ? "Edit Voucher" : "New Payment Voucher"} onClose={onClose} wide="xl">
       {editing && initial.status !== "Pending" && (
         <div className="mb-4 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-[13px] text-amber-600">
           {t("After saving, this voucher goes back for approval. Paid kishts stay as they are. Print it again — the old paper shows as outdated when scanned.")}
         </div>
       )}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
-        <Field label="Category">
-          {newCat ? (
-            <div className="flex gap-2">
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-5">
+        <div className="min-w-0">
+          <div className="-mt-4">{step(1, "What is it for?")}</div>
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2" data-vch-cats="1">
+            {settings.categories.map((c) => {
+              const ic = vchIcon(c.name);
+              return (
+                <button key={c.id} type="button" data-vch-cat={c.name} onClick={() => setF({ ...f, categoryId: c.id })} className="rounded-xl px-1.5 py-2 text-center" style={tile(f.categoryId === c.id)}>
+                  <div className="text-[20px] leading-none mb-1">{ic.ic}</div>
+                  <div className="text-[12px] font-bold ct-h leading-tight truncate">{String(c.name).replace(/\s*\(.*\)$/, "")}</div>
+                  {c.code && <div className="text-[10.5px] ct-t3">{c.code}</div>}
+                </button>
+              );
+            })}
+            {!newCat && (
+              <button type="button" onClick={() => setNewCat({ name: "" })} className="rounded-xl px-1.5 py-2 text-center ct-t2" style={{ border: "1.5px dashed #cbd5e1", background: "#fff" }}>
+                <div className="text-[20px] leading-none mb-1">＋</div><div className="text-[12px] font-bold">{t("New")}</div>
+              </button>
+            )}
+          </div>
+          {newCat && (
+            <div className="flex gap-2 mt-2">
               <input className={inputCls} autoFocus placeholder={t("New category name")} value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} />
               <Btn onClick={addCategory}>Add</Btn>
               <Btn variant="ghost" onClick={() => setNewCat(null)}>✕</Btn>
             </div>
-          ) : (
-            <div className="flex gap-2">
-              <select className={inputCls} value={f.categoryId} onChange={set("categoryId")}>
-                {settings.categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.code ? ` (${c.code})` : ""}</option>)}
-              </select>
-              <Btn variant="ghost" onClick={() => setNewCat({ name: "" })}>+ {t("New")}</Btn>
-            </div>
           )}
-        </Field>
-        <Field label="Date"><input type="date" className={inputCls} value={f.date} onChange={set("date")} /></Field>
-        <div className="md:col-span-2">
-          <Field label="Supplier (store purchase ki payment ho to)">
+
+          {step(2, "Who is paid?")}
+          <Field label="Supplier (for purchases)">
             <select className={inputCls} value={f.supplierId || ""} data-voucher-supplier="1" onChange={(e) => {
               const sp = (fin.suppliers || []).find((x) => x.id === e.target.value);
               setF({ ...f, supplierId: e.target.value, ...(sp ? { payee: sp.name, payeePhone: sp.phone || f.payeePhone } : {}) });
             }}>
-              <option value="">{t("— Supplier nahi (aam kharcha / salary) —")}</option>
-              {(fin.suppliers || []).map((sp) => <option key={sp.id} value={sp.id}>{sp.name} · {t("baqi")} {fmtMoney(supBalance(fin, sp.id).balance)}</option>)}
+              <option value="">{t("— No supplier (expense / salary) —")}</option>
+              {(fin.suppliers || []).map((sp) => <option key={sp.id} value={sp.id}>{sp.name} · {t("balance")} {fmtMoney(supBalance(fin, sp.id).balance)}</option>)}
             </select>
           </Field>
-          {f.supplierId && <SupplierDuePanel fin={fin} supplierId={f.supplierId} exceptVoucherId={editing ? initial.id : ""} />}
-        </div>
-        <Field label="Payee (who is paid)">
-          <input className={inputCls} list="fin-payees" value={f.payee} onChange={pickPayee} placeholder={t("Name — employee, supplier, anyone")} />
-          <datalist id="fin-payees">{payees.map(([n]) => <option key={n} value={n} />)}</datalist>
-        </Field>
-        <Field label="Phone"><input className={inputCls} value={f.payeePhone} onChange={set("payeePhone")} placeholder="03xx-xxxxxxx" /></Field>
-        <div className="md:col-span-2">
+          {f.supplierId && <div className="-mt-2"><SupplierDuePanel fin={fin} supplierId={f.supplierId} exceptVoucherId={editing ? initial.id : ""} /></div>}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
+            <Field label="Payee (who is paid)">
+              <input className={inputCls} list="fin-payees" value={f.payee} onChange={pickPayee} placeholder={t("Name — employee, supplier, anyone")} />
+              <datalist id="fin-payees">{payees.map(([n]) => <option key={n} value={n} />)}</datalist>
+            </Field>
+            <Field label="Phone"><input className={inputCls} value={f.payeePhone} onChange={set("payeePhone")} placeholder="03xx-xxxxxxx" /></Field>
+          </div>
           <Field label="Particulars"><input className={inputCls} value={f.particulars} onChange={set("particulars")} placeholder={t("e.g. October salary / 20 bags cement bill")} /></Field>
-        </div>
-        <Field label="Amount">
-          <input type="number" inputMode="decimal" className={`${inputCls} text-[18px] font-bold`} value={f.amount} onChange={set("amount")} placeholder="0" />
-        </Field>
-        <Field label="Cost Center">
-          <select className={inputCls} value={f.costCenter} onChange={set("costCenter")}>
-            <option value="">—</option>
-            {(branches || []).map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Receipt No"><input className={inputCls} value={f.receiptNo} onChange={set("receiptNo")} placeholder={t("Bill / receipt number (optional)")} /></Field>
-        <Field label="Bill / Receipt photo">
-          <div className="flex items-center gap-2">
-            <label className="inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[13px] font-semibold ct-chip ct-h cursor-pointer">
-              <UiIcon name="image" className="w-4 h-4" />{bill.dataUrl ? t("Change photo") : t("Upload photo")}
-              <input type="file" accept="image/*" className="hidden" onChange={onBill} />
-            </label>
-            {bill.dataUrl && <img src={bill.dataUrl} alt="" className="h-11 w-11 rounded-lg object-cover border border-slate-200" />}
-            {bill.dataUrl && <button type="button" className="text-[12px] font-semibold text-rose-500" onClick={() => setBill({ changed: true, dataUrl: "" })}>{t("Remove")}</button>}
-          </div>
-        </Field>
-      </div>
-      {amt > 0 && (
-        <div className="rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3.5 py-2.5 text-[13px] text-emerald-600 font-semibold mb-4">
-          {t("Rupees")}: {finAmountInWords(amt)}
-        </div>
-      )}
 
-      {amt > 0 && (
-        <div className="rounded-2xl border border-slate-200 p-3.5 sm:p-4 mb-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <div className="ct-display text-[15px] font-bold ct-h">🗓 {t("Payment plan — when and how")}</div>
-            <span className="rounded-full px-2.5 py-0.5 text-[11.5px] font-bold bg-amber-400/15 text-amber-600">{t("Admin will approve")}</span>
+          {step(3, "How much & how?")}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
+            <Field label="Amount (Rs)">
+              <input type="number" inputMode="decimal" className={`${inputCls} text-[22px] font-extrabold`} value={f.amount} onChange={set("amount")} placeholder="0" />
+              {amt > 0 && <span className="block text-[12px] text-emerald-600 font-semibold mt-1">{finAmountInWords(amt)}</span>}
+            </Field>
+            <Field label="Date"><input type="date" className={inputCls} value={f.date} onChange={set("date")} /></Field>
+            <Field label="Cost Center">
+              <select className={inputCls} value={f.costCenter} onChange={set("costCenter")}>
+                <option value="">—</option>
+                {(branches || []).map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Receipt No"><input className={inputCls} value={f.receiptNo} onChange={set("receiptNo")} placeholder={t("Bill / receipt number (optional)")} /></Field>
           </div>
-          {overLimit && (
-            <div className="mb-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-[13px] text-amber-600">
-              ⚠ {t("Limit")} {fmtMoney(cashMax)} — {t("more than this cannot be paid in cash at once. Split it into monthly kishts, or choose Account / Cheque.")}
+          <Field label="Bill / Receipt photo">
+            <div className="flex items-center gap-2">
+              <label className="inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[13px] font-semibold ct-chip ct-h cursor-pointer">
+                <UiIcon name="image" className="w-4 h-4" />{bill.dataUrl ? t("Change photo") : t("Upload photo")}
+                <input type="file" accept="image/*" className="hidden" onChange={onBill} />
+              </label>
+              {bill.dataUrl && <img src={bill.dataUrl} alt="" className="h-11 w-11 rounded-lg object-cover border border-slate-200" />}
+              {bill.dataUrl && <button type="button" className="text-[12px] font-semibold text-rose-500" onClick={() => setBill({ changed: true, dataUrl: "" })}>{t("Remove")}</button>}
+            </div>
+          </Field>
+
+          {amt > 0 && (
+            <div className="rounded-2xl border border-slate-200 p-3.5 sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div className="ct-display text-[15px] font-bold ct-h">🗓 {t("Payment plan — when and how")}</div>
+                <span className="rounded-full px-2.5 py-0.5 text-[11.5px] font-bold bg-amber-400/15 text-amber-600">{t("Admin will approve")}</span>
+              </div>
+              {overLimit && (
+                <div className="mb-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-[13px] text-amber-600">
+                  ⚠ {t("Cash limit")} {fmtMoney(cashMax)} — {t("more than this cannot be paid in cash at once. Split it into monthly kishts, or choose Account / Cheque.")}
+                </div>
+              )}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
+                {[["once", t("One payment")], ["monthly", `${t("Every month")} ${quick.per ? fmtMoney(quick.per) : ""}`], ["equal", `${quick.count || 3} ${t("equal kishts")}`], ["custom", t("Write my own")]].map(([id, l]) => (
+                  <button key={id} type="button" onClick={() => (id === "custom" ? (setPlanTouched(true), setQuick({ ...quick, kind: "custom" })) : applyQuick(id))}
+                    className="rounded-xl px-2 py-2.5 text-[12.5px] font-bold ct-h" style={tile(quick.kind === id)}>{l}</button>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
+                <label className="text-[11.5px] ct-t3">{t("First / payment date")}<input type="date" className={`${inputCls} !py-1.5 mt-0.5`} value={quick.first} onChange={(e) => setQ({ first: e.target.value })} /></label>
+                <label className="text-[11.5px] ct-t3">{t("Per month (Rs)")}<input type="number" className={`${inputCls} !py-1.5 mt-0.5`} value={quick.per} onChange={(e) => setQ({ per: e.target.value })} /></label>
+                <label className="text-[11.5px] ct-t3">{t("How many kishts")}<input type="number" className={`${inputCls} !py-1.5 mt-0.5`} value={quick.count} onChange={(e) => setQ({ count: e.target.value })} /></label>
+                <label className="text-[11.5px] ct-t3">{t("Method")}
+                  <select className={`${inputCls} !py-1.5 mt-0.5`} value={quick.method} onChange={(e) => setQ({ method: e.target.value })}>
+                    {FIN_METHODS.map((m) => <option key={m} value={m}>{t(m === "Bank" ? "Account" : m)}</option>)}
+                  </select>
+                </label>
+              </div>
+              <FinPlanEditor plan={plan} setPlan={(p) => { setPlanTouched(true); setQuick((q) => ({ ...q, kind: "custom" })); setPlan(p); }} amount={amt} settings={settings} rule={null} detailed={false} />
+              {planErr && <div className="mt-2 text-[12.5px] text-rose-500 font-semibold">⚠ {planErr}</div>}
             </div>
           )}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
-            {[["once", t("One payment")], ["monthly", `${t("Every month")} ${quick.per ? fmtMoney(quick.per) : ""}`], ["equal", `${quick.count || 3} ${t("equal kishts")}`], ["custom", t("Write my own")]].map(([id, l]) => (
-              <button key={id} type="button" onClick={() => (id === "custom" ? (setPlanTouched(true), setQuick({ ...quick, kind: "custom" })) : applyQuick(id))}
-                className={`rounded-xl px-2 py-2.5 text-[12.5px] font-bold border-2 ${quick.kind === id ? "border-emerald-400 bg-emerald-400/10 ct-h" : "border-transparent ct-chip ct-t2"}`}>{l}</button>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
-            <label className="text-[11.5px] ct-t3">{t("First / payment date")}<input type="date" className={`${inputCls} !py-1.5 mt-0.5`} value={quick.first} onChange={(e) => setQ({ first: e.target.value })} /></label>
-            <label className="text-[11.5px] ct-t3">{t("Per month (Rs)")}<input type="number" className={`${inputCls} !py-1.5 mt-0.5`} value={quick.per} onChange={(e) => setQ({ per: e.target.value })} /></label>
-            <label className="text-[11.5px] ct-t3">{t("How many kishts")}<input type="number" className={`${inputCls} !py-1.5 mt-0.5`} value={quick.count} onChange={(e) => setQ({ count: e.target.value })} /></label>
-            <label className="text-[11.5px] ct-t3">{t("Method")}
-              <select className={`${inputCls} !py-1.5 mt-0.5`} value={quick.method} onChange={(e) => setQ({ method: e.target.value })}>
-                {FIN_METHODS.map((m) => <option key={m} value={m}>{t(m === "Bank" ? "Account" : m)}</option>)}
-              </select>
-            </label>
-          </div>
-          <FinPlanEditor plan={plan} setPlan={(p) => { setPlanTouched(true); setQuick((q) => ({ ...q, kind: "custom" })); setPlan(p); }} amount={amt} settings={settings} rule={null} detailed={false} />
-          {planErr && <div className="mt-2 text-[12.5px] text-rose-500 font-semibold">⚠ {planErr}</div>}
         </div>
-      )}
 
-      <div className="flex flex-wrap gap-2 justify-end">
-        <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
-        <Btn onClick={save} disabled={busy || !!planErr}>{busy ? t("Saving…") : editing ? t("Save & send for approval") : t("Send for approval + Print")}</Btn>
+        <div className="min-w-0">
+          <div className="rounded-2xl p-4" style={{ background: "#F8F6F1" }}>
+            <div className="flex justify-between items-center mb-2"><b className="text-[12px] tracking-wider ct-t2 uppercase">{t("Live preview")}</b><span className="text-[12px] font-bold text-emerald-600">{t("A5 voucher")}</span></div>
+            <div className="rounded-md overflow-hidden" style={{ background: "#fff", boxShadow: "0 10px 30px rgba(15,27,61,.15)" }} data-vch-preview="1">
+              <div style={{ zoom: 0.5, pointerEvents: "none" }}>
+                <VoucherPaperDoc voucher={draft} fin={fin} company={company || { companyName: "" }} size="v5" copies={1} include={{ qr: true, plan: true }} fit />
+              </div>
+            </div>
+            <div className="rounded-xl mt-3 p-3 text-[12.5px] ct-h" style={{ background: "#fff" }}>
+              <div className="text-[11.5px] font-bold tracking-wider ct-t3 uppercase mb-1">{t("What happens next")}</div>
+              {[
+                `${t("Goes for approval")}${overLimit ? ` (${t("more than")} ${fmtMoney(cashMax)})` : ""}`,
+                `${t("Cashier pays")} · ${methods.map((m) => t(m === "Bank" ? "Bank" : m)).join(" / ")}${draftPlan[0] && draftPlan[0].date ? ` · ${fmtDate(draftPlan[0].date)}` : ""}`,
+                f.supplierId ? t("Supplier ledger and Cash Book update by themselves") : t("Cash Book updates by itself"),
+              ].map((x, i) => <div key={i} className="flex gap-2 items-center py-1"><span className="rounded-full text-[11px] font-bold flex items-center justify-center shrink-0" style={{ width: 20, height: 20, background: "#F4F2ED" }}>{i + 1}</span>{x}</div>)}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 justify-end mt-4">
+            <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
+            <Btn onClick={save} disabled={busy || !!planErr}>{busy ? t("Saving…") : editing ? t("Save & send for approval") : t("Send for approval + Print")}</Btn>
+          </div>
+        </div>
       </div>
     </Modal>
   );
@@ -17169,6 +17278,78 @@ function FinStatusBanner({ v, fin, users, currentUser, focusK, rev }) {
   return <div className="space-y-2.5">{cards}</div>;
 }
 
+const VCH_ICONS = [[/salar|advance|wage|staff/i, "👤", "#EDE9FE"], [/purchas|stock|cement|material/i, "🧱", "#FEF3C7"], [/truck|freight|transport|rickshaw|cartage/i, "🚚", "#E0F2FE"], [/rent/i, "🏠", "#E0E7FF"], [/electric|utility|wapda|gas|water|bill/i, "⚡", "#FCE7F3"], [/diesel|fuel|petrol/i, "⛽", "#DCFCE7"], [/tea|refresh|food/i, "☕", "#F5F5F4"], [/repair|mainten/i, "🔧", "#E2E8F0"]];
+function vchIcon(name) {
+  const hit = VCH_ICONS.find(([re]) => re.test(String(name || "")));
+  return hit ? { ic: hit[1], bg: hit[2] } : { ic: "📦", bg: "#F1F5F9" };
+}
+// Right-side panel used for one voucher.
+function FinDrawer({ kicker, title, right, footer, onClose, children }) {
+  const idRef = React.useRef({});
+  const closeRef = React.useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const id = idRef.current;
+    uiModalStack.push(id);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => { if (e.key === "Escape" && uiModalStack[uiModalStack.length - 1] === id && closeRef.current) closeRef.current(); };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); const i = uiModalStack.indexOf(id); if (i >= 0) uiModalStack.splice(i, 1); document.body.style.overflow = prev; };
+  }, []);
+  return createPortal(
+    <div className="fixed inset-0 z-50 print:hidden">
+      <div className="ct-modal-back absolute inset-0 bg-slate-950/70" onClick={onClose} />
+      <aside role="dialog" aria-modal="true" data-vch-drawer="1" className="absolute top-0 bottom-0 right-0 w-full bg-white shadow-2xl flex flex-col" style={{ maxWidth: 640 }}>
+        <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 border-b border-slate-200">
+          <div className="min-w-0">
+            {kicker && <div className="text-[11.5px] font-bold tracking-[.08em] text-slate-500 uppercase">{kicker}</div>}
+            <div className="ct-display text-[21px] font-bold text-slate-900 truncate">{title}</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">{right}
+            <button type="button" onClick={onClose} aria-label="Close" className="p-2 rounded-xl text-slate-400 hover:text-slate-900 hover:bg-slate-100"><UiIcon name="x" className="w-5 h-5" /></button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto ct-scroll px-5 sm:px-6 py-4">{children}</div>
+        {footer && <div className="px-5 sm:px-6 py-3 border-t border-slate-200 bg-white flex flex-wrap gap-2">{footer}</div>}
+      </aside>
+    </div>,
+    document.body
+  );
+}
+
+function VchSteps({ v }) {
+  const plan = finPlanOf(v);
+  const paid = plan.filter((k) => k.status === "Paid" && k.paid);
+  const cheques = plan.filter((k) => k.method === "Cheque");
+  const stop = v.status === "Rejected" || v.status === "Cancelled";
+  const steps = [
+    { l: "Made", s: v.createdBy ? `${v.createdBy.name} · ${fmtDateTime(v.createdAt)}` : "", st: "ok" },
+    v.status === "Rejected"
+      ? { l: "Rejected", s: v.rejection ? `${v.rejection.by.name} · ${fmtDateTime(v.rejection.at)}` : "", st: "bad" }
+      : { l: "Approve", s: v.approval ? `${v.approval.by.name} · ${fmtDateTime(v.approval.at)}` : t("Admin / approver"), st: v.approval ? "ok" : stop ? "off" : "now" },
+    { l: plan.length > 1 ? `${t("Pay")} ${paid.length}/${plan.length}` : "Pay", s: paid.length ? `${paid[paid.length - 1].paid.by.name} · ${fmtDate(paid[paid.length - 1].paid.date)}` : t("Cashier"), st: v.status === "Paid" ? "ok" : v.status === "Approved" ? "now" : "off" },
+  ];
+  if (cheques.length) {
+    const cleared = cheques.every((k) => k.chequeCleared);
+    steps.push({ l: "Cheque cleared", s: t("Bank"), st: cleared ? "ok" : v.status === "Paid" ? "now" : "off" });
+  }
+  if (v.status === "Cancelled") steps.push({ l: "Cancelled", s: v.cancellation ? v.cancellation.by.name : "", st: "bad" });
+  const dot = { ok: { background: "#10b981", color: "#fff" }, now: { background: "#F2C14E", color: "#0F1B3D", boxShadow: "0 0 0 5px rgba(242,193,78,.25)" }, off: { background: "#f1f5f9", color: "#94a3b8" }, bad: { background: "#e11d48", color: "#fff" } };
+  return (
+    <div className="flex my-4" data-vch-steps="1">
+      {steps.map((s, i) => (
+        <div key={i} className="flex-1 text-center relative text-[12px] min-w-0">
+          {i < steps.length - 1 && <div className="absolute left-1/2 w-full" style={{ top: 15, height: 2, background: s.st === "ok" ? "#10b981" : "#e2e8f0" }} />}
+          <div className="relative mx-auto mb-1.5 rounded-full flex items-center justify-center font-black text-[13px]" style={{ ...dot[s.st], width: 30, height: 30, zIndex: 1 }}>{s.st === "ok" ? "✓" : s.st === "bad" ? "✕" : i + 1}</div>
+          <div className="font-bold text-slate-900 text-[12.5px]">{t(s.l)}</div>
+          <div className="text-slate-400 text-[11px] px-1 truncate">{s.s}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function VoucherDetail({ fin, voucher: v, users, currentUser, focusK, rev, onClose, onEdit, onAction }) {
   const settings = fin.settings;
   const [bill, setBill] = useState("");
@@ -17180,100 +17361,117 @@ function VoucherDetail({ fin, voucher: v, users, currentUser, focusK, rev, onClo
   const staff = finIsStaff(currentUser);
   const sig = v.approval && v.approval.sigId ? finSignatureById(settings, v.approval.by.key, v.approval.sigId) : null;
   const today = todayISO();
-  const row = (l, val) => (val ? <div className="flex justify-between gap-4 py-1.5 border-b border-slate-200/60 text-[13.5px]"><span className="ct-t2">{t(l)}</span><span className="ct-h font-semibold text-end">{val}</span></div> : null);
+  const linked = vchLinkRef(fin, v);
+  const sup = v.supplierId ? supBalance(fin, v.supplierId) : null;
+  const ic = vchIcon(v.categoryName);
+  const tone = v.status === "Pending" ? ["#F2C14E", "#0F1B3D"] : v.status === "Paid" ? ["#10b981", "#fff"] : v.status === "Approved" ? ["#38bdf8", "#0F1B3D"] : ["#e11d48", "#fff"];
+  const kv = [
+    ["Payee", `${v.payee}${v.payeePhone ? ` · ${v.payeePhone}` : ""}`],
+    ["Category", `${ic.ic} ${v.categoryName}${v.categoryCode ? ` · ${v.categoryCode}` : ""}`],
+    ["Particulars", v.particulars],
+    ["Date", `${fmtDate(v.date)}${v.costCenter ? ` · ${v.costCenter}` : ""}`],
+    ["Bill / Receipt no", v.receiptNo],
+    ["Linked to", linked],
+    ["Supplier balance", sup ? fmtMoney(sup.balance) : ""],
+    ["Approver note", v.approval && v.approval.note],
+  ].filter(([, x]) => x);
+  const footer = (
+    <>
+      {canApprove && <Btn onClick={() => onAction("approve")}>✓ {t("Approve & sign")}</Btn>}
+      {canApprove && <Btn variant="danger" onClick={() => onAction("reject")}>✕ {t("Reject")}</Btn>}
+      {st.key === "due" && staff && hrAllow(currentUser, "voucher.pay") && st.next && (st.next.date <= today || st.next.earlyOk) && <Btn onClick={() => onAction("pay", st.next.id)}>💵 {t("Pay")} {fmtMoney(st.next.amount)}</Btn>}
+      <Btn variant="dark" onClick={() => onAction("print")}><UiIcon name="printer" className="w-4 h-4" />{t("Print")}</Btn>
+      {v.status !== "Cancelled" && st.key !== "paid" && <Btn variant="ghost" onClick={onEdit}>✎ {t("Edit")}</Btn>}
+      {v.status !== "Cancelled" && <Btn variant="ghost" onClick={() => onAction("cancel")}>⊘ {t("Cancel")}</Btn>}
+    </>
+  );
   return (
-    <Modal title={`${t("Voucher")} ${v.number}`} onClose={onClose} wide>
+    <FinDrawer kicker={finVoucherTitle(v)} title={v.number} onClose={onClose} footer={footer}
+      right={<Btn variant="ghost" small onClick={() => onAction("print")}><UiIcon name="printer" className="w-3.5 h-3.5" />{t("Print")}</Btn>}>
       <FinStatusBanner v={v} fin={fin} users={users} currentUser={currentUser} focusK={focusK} rev={rev} />
-      <div className="flex flex-wrap items-center gap-2 mt-4 mb-3">
-        <FinPill status={v.status} />
-        <span className="ct-display text-[24px] font-bold ct-h">{fmtMoney(v.amount)}</span>
-        <span className="text-[12.5px] ct-t2">{finAmountInWords(v.amount)}</span>
-      </div>
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_270px] gap-5">
+      <div className="ct-keep rounded-2xl px-5 py-4 mt-3 flex items-center justify-between gap-3" style={{ background: "linear-gradient(135deg,#0F1B3D,#1d3170)", color: "#fff" }} data-vch-hero="1">
         <div className="min-w-0">
-          {row("Payee", `${v.payee}${v.payeePhone ? ` · ${v.payeePhone}` : ""}`)}
-          {row("Category", `${v.categoryName}${v.categoryCode ? ` (${v.categoryCode})` : ""}`)}
-          {row("Particulars", v.particulars)}
-          {row("Date", fmtDate(v.date))}
-          {row("Prepared By", v.createdBy && `${v.createdBy.name} · ${fmtDateTime(v.createdAt)}`)}
-          {v.approval && row(v.approval.changed ? "Approved (plan changed)" : "Approved By", `${v.approval.by.name} · ${fmtDateTime(v.approval.at)}`)}
-          {v.approval && v.approval.note && row("Approver note", v.approval.note)}
-
-          <div className="mt-4 text-[11px] font-bold tracking-[.14em] ct-t3 uppercase mb-2">{st.total > 1 ? `${t("Kishtein")} · ${st.paidCount}/${st.total} ${t("paid")}` : t("Payment")}</div>
-          <div className="space-y-2">
-            {st.plan.map((k, i) => {
-              const isFocus = focusK === i + 1 || (!focusK && st.next && st.next.id === k.id);
-              const dueNow = k.date <= today || k.earlyOk;
-              const canPay = v.status === "Approved" && k.status !== "Paid" && staff && dueNow && hrAllow(currentUser, "voucher.pay");
-              return (
-                <div key={k.id} className={`rounded-xl px-3 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 ${k.status === "Paid" ? "bg-emerald-400/10" : isFocus ? "ring-2 ring-emerald-400/60 ct-chip" : "ct-chip"}`}>
-                  <span className="w-7 h-7 rounded-lg ct-gold-bg text-[12px] font-black flex items-center justify-center">{i + 1}</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13.5px] font-bold ct-h">{fmtMoney(k.amount)} <span className="font-normal ct-t2">· {fmtDate(k.date)} · {finKishtMethodText(k)}</span></div>
-                    <div className="text-[12px] ct-t3">
-                      {k.status === "Paid" ? `✓ ${t("Paid")} ${fmtDate(k.paid.date)} · ${k.paid.by.name}${k.paid.txnId ? ` · Ref ${k.paid.txnId}` : ""}` : v.status !== "Approved" ? t("Waiting for approval") : k.date < today ? `🔴 ${t("Overdue")}` : dueNow ? `🟢 ${t("Due")}${k.earlyOk && k.date > today ? ` (${t("early allowed")})` : ""}` : `📅 ${t("Scheduled")}`}
-                      {k.method === "Cheque" && k.status === "Paid" ? ` · ${k.chequeCleared ? `✅ ${t("Cleared")}` : `⏳ ${t("Not cleared")}`}` : ""}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {canPay && <Btn small onClick={() => onAction("pay", k.id)}>💵 {t("Pay")}</Btn>}
-                    {v.status === "Approved" && k.status !== "Paid" && !dueNow && isApprover && <Btn small variant="ghost" onClick={() => finKishtPatch(v, k.id, currentUser, { earlyOk: true }, "Early payment allowed")}>{t("Allow early")}</Btn>}
-                    {k.status === "Paid" && <Btn small variant="ghost" onClick={() => onAction("slip", k.id)}><UiIcon name="printer" className="w-3.5 h-3.5" />{t("Slip")}</Btn>}
-                    {k.status === "Paid" && k.method === "Cheque" && <Btn small variant="ghost" onClick={() => finKishtPatch(v, k.id, currentUser, { chequeCleared: !k.chequeCleared }, k.chequeCleared ? "Cheque marked not cleared" : "Cheque cleared")}>{k.chequeCleared ? t("Not cleared") : `✅ ${t("Cleared")}`}</Btn>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap gap-2 mt-5">
-            {canApprove && <Btn onClick={() => onAction("approve")}>✓ {t("Approve")}</Btn>}
-            {canApprove && <Btn variant="danger" onClick={() => onAction("reject")}>✕ {t("Reject")}</Btn>}
-            <Btn variant="dark" onClick={() => onAction("print")}><UiIcon name="printer" className="w-4 h-4" />{t("Print voucher")}</Btn>
-            {v.status !== "Cancelled" && st.key !== "paid" && <Btn variant="ghost" onClick={onEdit}>✎ {t("Edit")}</Btn>}
-            {v.status !== "Cancelled" && <Btn variant="ghost" onClick={() => onAction("cancel")}>⊘ {t("Cancel Voucher")}</Btn>}
-          </div>
+          <div className="text-[11px] tracking-[.08em] font-bold" style={{ color: "#cbd5e1" }}>{t("AMOUNT")}</div>
+          <div className="ct-display text-[30px] font-bold leading-tight" style={{ color: "#fff" }}>{fmtMoney(v.amount)}</div>
+          <div className="text-[11px] font-semibold uppercase" style={{ color: "#cbd5e1" }}>{finAmountInWords(v.amount)}</div>
         </div>
-
-        <div className="min-w-0 space-y-4">
-          {v.approval && (
-            <div className="rounded-2xl ct-chip p-3">
-              <div className="text-[11px] font-bold tracking-[.12em] ct-t3 uppercase mb-1.5">{t("Approved By")}</div>
-              {sig && <div className="rounded-lg px-2 py-1" style={{ background: "#fff" }}><img src={sig.dataUrl} alt="" className="h-12 mx-auto" /></div>}
-              <div className="text-[13px] ct-h font-semibold mt-1.5">{v.approval.by.name}</div>
-              <div className="text-[12px] ct-t2">{fmtDateTime(v.approval.at)} · {v.approval.signMode === "digital" ? t("system sign") : t("signs the paper by hand")}</div>
-            </div>
-          )}
-          {bill && <button type="button" onClick={() => setZoom(bill)} className="text-start w-full"><img src={bill} alt="" className="w-full h-28 object-cover rounded-xl" /><div className="text-[11.5px] ct-t2 mt-1">{t("Bill photo")}</div></button>}
-          <div>
-            <div className="text-[11px] font-bold tracking-[.12em] ct-t3 uppercase mb-2">{t("History")}</div>
-            <ol className="space-y-2.5 border-s-2 border-slate-300/40 ps-3 max-h-[300px] overflow-y-auto ct-scroll">
-              {[...(v.history || [])].reverse().map((h, i) => (
-                <li key={i} className="text-[12.5px]">
-                  <div className="ct-h font-semibold">{t(h.action)} <span className="ct-t3 font-normal">· {h.by}</span></div>
-                  <div className="ct-t3">{fmtDateTime(h.at)}</div>
-                  {h.note && <div className="ct-t2">{h.note}</div>}
-                </li>
-              ))}
-            </ol>
-          </div>
+        <div className="text-end shrink-0">
+          <span className="rounded-full px-3 py-1 text-[12px] font-extrabold" style={{ background: tone[0], color: tone[1] }}>{t(st.key === "due" ? (st.overdue ? "Overdue" : "Approved · pay now") : st.key === "scheduled" ? "Approved · scheduled" : st.key === "pending" ? "Waiting approval" : FIN_STATUS_LABEL[v.status] || v.status)}</span>
+          <div className="text-[12px] mt-2" style={{ color: "#cbd5e1" }}>{finMethodSummary(v)}</div>
         </div>
       </div>
+      <VchSteps v={v} />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {kv.map(([l, val]) => (
+          <div key={l} className="rounded-xl px-3.5 py-2.5" style={{ background: "#F8F6F1" }}>
+            <div className="text-[11px] font-bold tracking-wide uppercase text-slate-500">{t(l)}</div>
+            <div className="text-[14px] font-bold text-slate-900 break-words">{val}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 text-[11px] font-bold tracking-[.14em] text-slate-500 uppercase mb-2">{st.total > 1 ? `${t("Payment plan")} · ${st.paidCount}/${st.total} ${t("paid")}` : t("Payment plan")}</div>
+      <div className="space-y-2">
+        {st.plan.map((k, i) => {
+          const isFocus = focusK === i + 1 || (!focusK && st.next && st.next.id === k.id);
+          const dueNow = k.date <= today || k.earlyOk;
+          const canPay = v.status === "Approved" && k.status !== "Paid" && staff && dueNow && hrAllow(currentUser, "voucher.pay");
+          return (
+            <div key={k.id} className={`rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 ${k.status === "Paid" ? "border-emerald-400/40 bg-emerald-400/10" : isFocus ? "border-amber-400 ring-2 ring-amber-400/60" : "border-slate-200"}`}>
+              <span className="w-8 h-8 rounded-lg ct-gold-bg text-[12.5px] font-black flex items-center justify-center">{i + 1}</span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[13.5px] font-bold text-slate-900">{fmtMoney(k.amount)} <span className="font-normal text-slate-500">· {fmtDate(k.date)} · {finKishtMethodText(k)}</span></div>
+                <div className="text-[12px] text-slate-500">
+                  {k.status === "Paid" ? `✓ ${t("Paid")} ${fmtDate(k.paid.date)} · ${k.paid.by.name}${k.paid.txnId ? ` · Ref ${k.paid.txnId}` : ""}` : v.status !== "Approved" ? t("After approval") : k.date < today ? `🔴 ${t("Overdue")}` : dueNow ? `🟢 ${t("Due")}${k.earlyOk && k.date > today ? ` (${t("early allowed")})` : ""}` : `📅 ${t("Scheduled")}`}
+                  {k.method === "Cheque" && k.status === "Paid" ? ` · ${k.chequeCleared ? `✅ ${t("Cleared")}` : `⏳ ${t("Not cleared")}`}` : ""}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {canPay && <Btn small onClick={() => onAction("pay", k.id)}>💵 {t("Pay")}</Btn>}
+                {v.status === "Approved" && k.status !== "Paid" && !dueNow && isApprover && <Btn small variant="ghost" onClick={() => finKishtPatch(v, k.id, currentUser, { earlyOk: true }, "Early payment allowed")}>{t("Allow early")}</Btn>}
+                {k.status === "Paid" && <Btn small variant="ghost" onClick={() => onAction("slip", k.id)}><UiIcon name="printer" className="w-3.5 h-3.5" />{t("Slip")}</Btn>}
+                {k.status === "Paid" && k.method === "Cheque" && <Btn small variant="ghost" onClick={() => finKishtPatch(v, k.id, currentUser, { chequeCleared: !k.chequeCleared }, k.chequeCleared ? "Cheque marked not cleared" : "Cheque cleared")}>{k.chequeCleared ? t("Not cleared") : `✅ ${t("Cleared")}`}</Btn>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {(bill || sig) && (
+        <>
+          <div className="mt-4 text-[11px] font-bold tracking-[.14em] text-slate-500 uppercase mb-2">{t("Bill / signature")}</div>
+          <div className="flex flex-wrap gap-2.5">
+            {bill && <button type="button" onClick={() => setZoom(bill)} className="text-start"><img src={bill} alt="" className="w-28 h-20 object-cover rounded-xl border border-slate-200" /><div className="text-[11.5px] text-slate-500 mt-1">{t("Bill photo")}</div></button>}
+            {sig && <div><div className="w-40 h-20 rounded-xl border border-slate-200 flex items-center justify-center" style={{ background: "#fff" }}><img src={sig.dataUrl} alt="" style={{ maxHeight: 64 }} /></div><div className="text-[11.5px] text-slate-500 mt-1">{v.approval.by.name}</div></div>}
+          </div>
+        </>
+      )}
+
+      <div className="mt-4 text-[11px] font-bold tracking-[.14em] text-slate-500 uppercase mb-2">{t("History")}</div>
+      <ol className="space-y-2">
+        {[...(v.history || [])].reverse().map((h, i) => (
+          <li key={i} className="flex gap-2.5 text-[12.5px]">
+            <span className="w-2 h-2 rounded-full mt-1.5 shrink-0" style={{ background: /Reject|Cancel/.test(h.action) ? "#e11d48" : /Paid|paid|Approved|Cleared/.test(h.action) ? "#10b981" : "#f59e0b" }} />
+            <div className="min-w-0"><span className="font-semibold text-slate-900">{t(h.action)}</span> <span className="text-slate-500">· {h.by} · {fmtDateTime(h.at)}</span>{h.note && <div className="text-slate-500">{h.note}</div>}</div>
+          </li>
+        ))}
+      </ol>
       {zoom && (
         <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-4" onClick={() => setZoom("")}>
           <img src={zoom} alt="" className="max-w-full max-h-full rounded-xl" />
         </div>
       )}
-    </Modal>
+    </FinDrawer>
   );
 }
 
 // One voucher with all its actions (Vouchers page, Payments Due and the scanner use this).
-function VoucherWorkspace({ voucherId, focusK, rev, currentUser, users, branches, company, onClose }) {
+function VoucherWorkspace({ voucherId, focusK, rev, currentUser, users, branches, company, onClose, initialAction }) {
   const fin = useFin();
+  const quick = !!initialAction && initialAction.name !== "pay";
   const [action, setAction] = useState(() => {
     if (finPendingPrintId && finPendingPrintId === voucherId) { finPendingPrintId = null; return { name: "print" }; }
-    return null;
+    return initialAction || null;
   });
   const [edit, setEdit] = useState(false);
   const v = fin.vouchers.find((x) => x.id === voucherId);
@@ -17285,7 +17483,7 @@ function VoucherWorkspace({ voucherId, focusK, rev, currentUser, users, branches
       </Modal>
     );
   }
-  const close = () => setAction(null);
+  const close = () => (quick ? onClose() : setAction(null));
   const act = (name, arg) => setAction({ name, arg });
   return (
     <>
@@ -17293,13 +17491,13 @@ function VoucherWorkspace({ voucherId, focusK, rev, currentUser, users, branches
         <VoucherDetail fin={fin} voucher={v} users={users} currentUser={currentUser} focusK={focusK} rev={rev}
           onClose={onClose} onEdit={() => setEdit(true)} onAction={act} />
       )}
-      {edit && <VoucherForm fin={fin} currentUser={currentUser} branches={branches} initial={v} onClose={() => setEdit(false)} onSaved={() => setAction({ name: "print" })} />}
+      {edit && <VoucherForm fin={fin} company={company} currentUser={currentUser} branches={branches} initial={v} onClose={() => setEdit(false)} onSaved={() => setAction({ name: "print" })} />}
       {action && action.name === "approve" && <VoucherApproveModal fin={fin} voucher={v} currentUser={currentUser} onClose={close} />}
       {action && action.name === "pay" && (
-        <VoucherPayModal fin={fin} voucher={v} kishtId={action.arg} currentUser={currentUser} onClose={close}
+        <VoucherPayModal fin={fin} voucher={v} kishtId={action.arg} currentUser={currentUser} onClose={() => setAction(null)}
           onPaid={(kid, multi) => { if (multi) setTimeout(() => setAction({ name: "slip", arg: kid }), 0); }} />
       )}
-      {action && action.name === "slip" && <KishtSlipPrintDialog voucher={v} kishtId={action.arg} company={company} onClose={close} />}
+      {action && action.name === "slip" && <KishtSlipPrintDialog voucher={v} kishtId={action.arg} company={company} onClose={() => setAction(null)} />}
       {action && action.name === "print" && <VoucherPrintDialog voucher={v} fin={fin} company={company} onClose={close} />}
       {action && action.name === "reject" && (
         <VoucherReasonModal title="Reject Voucher" label="Reason" confirmText={t("Reject")} danger onClose={close} onSubmit={(r) => finRejectVoucher(v, currentUser, r)} />
@@ -17498,11 +17696,75 @@ function PaymentsDuePage({ currentUser, users, branches, payments, invoices, set
 
 /* ---------------- Vouchers page ---------------- */
 
+// Approve many waiting vouchers "as is" (same plan the cashier made).
+async function finBulkApprove(list, currentUser) {
+  const settings = finState.settings;
+  const rule = finApproverRule(settings, currentUser);
+  const signMode = settings.signMode || "manual";
+  const actor = finActor(currentUser);
+  const sig = signMode === "digital" ? finLatestSignature(settings, actor.key) : null;
+  if (signMode === "digital" && !sig) return { ok: 0, skipped: list.map((v) => v.number), msg: t("Please add your signature first.") };
+  const cashAcc = finCashAccount(settings);
+  const firstBank = (settings.accounts || []).find((x) => x.type !== "cash");
+  const ready = new Map();
+  const skipped = [];
+  list.forEach((v) => {
+    if (v.status !== "Pending" || !finCanApprove(settings, currentUser, v)) { skipped.push(v.number); return; }
+    const plan = finCleanPlan(finPlanOf(v).map((k) => {
+      if (k.method === "Cash" || k.accountId) return { ...k };
+      return { ...k, accountId: firstBank ? firstBank.id : "other", accountName: firstBank ? firstBank.name : "", accountCode: firstBank ? firstBank.code || "" : "", bankName: firstBank ? firstBank.bankName || firstBank.name : "" };
+    }));
+    if (finValidatePlan(plan, v.amount, settings, rule) || plan.some((k) => k.method !== "Cash" && (k.accountId === "other" || !k.accountId) && !String(k.bankName || "").trim())) { skipped.push(v.number); return; }
+    ready.set(v.id, plan.map((k) => (k.method === "Cash"
+      ? { ...k, accountId: cashAcc.id, accountName: cashAcc.name, accountCode: cashAcc.code || "", bankName: "" }
+      : { ...k, accountId: k.accountId === "other" ? "acc_unassigned" : k.accountId })));
+  });
+  if (!ready.size) return { ok: 0, skipped };
+  const at = new Date().toISOString();
+  let ok = 0;
+  await finMutate("vouchers", (all) => all.map((x) => {
+    const finalPlan = ready.get(x.id);
+    if (!finalPlan || x.status !== "Pending") return x;
+    ok++;
+    return {
+      ...x, status: "Approved", plan: finalPlan,
+      approval: { by: actor, at, sigId: sig ? sig.id : "", signMode, changed: false, note: "" },
+      rejection: null,
+      history: [...(x.history || []), { at, by: actor.name, action: "Approved", note: `${finalPlan.length} ${finalPlan.length > 1 ? "kisht" : "payment"} · ${finMethodSummary({ plan: finalPlan })} · bulk` }],
+    };
+  }));
+  return { ok, skipped };
+}
+
+function VchDots({ v, st }) {
+  const c = { ok: "#10b981", wait: "#f59e0b", pay: "#0ea5e9", off: "#e2e8f0", bad: "#e11d48" };
+  const bad = v.status === "Rejected" || v.status === "Cancelled";
+  const a = bad ? "bad" : v.approval ? "ok" : "wait";
+  const p = st.key === "paid" ? "ok" : st.key === "due" ? "pay" : bad ? "off" : "off";
+  const dot = (k) => <i style={{ width: 9, height: 9, borderRadius: 9, background: c[k], boxShadow: k === "wait" || k === "pay" ? `0 0 0 3px ${c[k]}33` : "none", display: "inline-block" }} />;
+  const ln = (k) => <i style={{ width: 16, height: 2, background: c[k], display: "inline-block" }} />;
+  return <span className="inline-flex items-center gap-1">{dot("ok")}{ln(a === "ok" ? "ok" : "off")}{dot(a)}{ln(p === "ok" ? "ok" : "off")}{dot(p)}</span>;
+}
+function vchStateText(v, st) {
+  if (v.status === "Cancelled") return ["Cancelled", "#e11d48"];
+  if (v.status === "Rejected") return ["Rejected", "#e11d48"];
+  if (st.key === "pending") return ["Waiting approval", "#d97706"];
+  if (st.key === "paid") return ["Paid", "#059669"];
+  if (st.key === "due") return [st.overdue ? "Approved · overdue" : "Approved · pay now", st.overdue ? "#e11d48" : "#0284c7"];
+  return [`${t("Scheduled")} ${fmtDate(st.next.date)}`, "#0284c7"];
+}
+
 function VouchersPage({ currentUser, users, branches, settings: company }) {
   useLanguage();
   const fin = useFin();
   const [tab, setTab] = useState("all");
   const [q, setQ] = useState("");
+  const [method, setMethod] = useState("all");
+  const [month, setMonth] = useState("all");
+  const [cat, setCat] = useState("all");
+  const [sel, setSel] = useState(() => new Set());
+  const [bulkReject, setBulkReject] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [form, setForm] = useState(false);
   const [open, setOpen] = useState(() => { const x = finPendingOpenId; finPendingOpenId = null; return x ? { id: x } : null; });
   const [sigOpen, setSigOpen] = useState(false);
@@ -17510,76 +17772,107 @@ function VouchersPage({ currentUser, users, branches, settings: company }) {
   const settings = fin.settings;
   const myRule = finApproverRule(settings, currentUser);
   const today = todayISO();
+  const canPayRole = finIsStaff(currentUser) && hrAllow(currentUser, "voucher.pay");
 
   const vouchers = useMemo(() => [...fin.vouchers].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt).localeCompare(String(a.createdAt))), [fin.vouchers]);
   const states = useMemo(() => { const m = new Map(); vouchers.forEach((v) => m.set(v.id, finVoucherState(v, today))); return m; }, [vouchers, today]);
   if (!fin.loaded) return <div className="ct-card p-10 text-center ct-t2">{t("Loading…")}</div>;
-  const forMe = vouchers.filter((v) => v.status === "Pending" && finCanApprove(settings, currentUser, v));
+  const canAp = (v) => v.status === "Pending" && finCanApprove(settings, currentUser, v);
+  const forMe = vouchers.filter(canAp);
   const monthStart = today.slice(0, 8) + "01";
   const allK = finAllKishts(vouchers);
-  const dueNow = allK.filter(({ v, k }) => v.status === "Approved" && k.status !== "Paid" && k.date <= today);
-  const paidMonth = allK.filter(({ k }) => k.status === "Paid" && k.paid && k.paid.date >= monthStart);
   const pending = vouchers.filter((v) => v.status === "Pending");
+  const approved = vouchers.filter((v) => { const s = states.get(v.id); return s.key === "due" || s.key === "scheduled"; });
+  const dueNow = allK.filter(({ v, k }) => v.status === "Approved" && k.status !== "Paid" && (k.date <= today || k.earlyOk));
+  const chqSoon = allK.filter(({ v, k }) => v.status === "Approved" && k.method === "Cheque" && k.status !== "Paid" && k.date > today);
+  const paidMonth = finPaidKishts(vouchers).filter((x) => x.date >= monthStart);
+  const closed = vouchers.filter((v) => (v.status === "Rejected" || v.status === "Cancelled") && String(v.date) >= monthStart);
   const sumV = (l) => l.reduce((s, v) => s + (Number(v.amount) || 0), 0);
-  const sumK = (l) => l.reduce((s, x) => s + (Number(x.k.amount) || 0), 0);
+  const unpaid = (v) => finPlanOf(v).filter((k) => k.status !== "Paid").reduce((s, k) => s + (Number(k.amount) || 0), 0);
+  const paidBy = (m) => paidMonth.filter((x) => x.k.method === m).reduce((s, x) => s + x.amount, 0);
+  const short = (n) => (n >= 100000 ? `${Math.round(n / 1000)}k` : vchN(n));
+  const months = Array.from(new Set(vouchers.map((v) => String(v.date).slice(0, 7)))).filter(Boolean).sort().reverse();
+  const cats = Array.from(new Set(vouchers.map((v) => v.categoryName))).filter(Boolean).sort();
   const ql = q.trim().toLowerCase();
   const list = vouchers.filter((v) => {
     const st = states.get(v.id);
-    if (tab === "mine" && !(v.status === "Pending" && finCanApprove(settings, currentUser, v))) return false;
+    if (tab === "mine" && !canAp(v)) return false;
     if (tab === "pending" && v.status !== "Pending") return false;
     if (tab === "approved" && !(st.key === "due" || st.key === "scheduled")) return false;
     if (tab === "paid" && st.key !== "paid") return false;
-    if (tab === "rejected" && v.status !== "Rejected") return false;
-    if (tab === "cancelled" && v.status !== "Cancelled") return false;
+    if (tab === "closed" && !(v.status === "Rejected" || v.status === "Cancelled")) return false;
+    if (method !== "all" && !finPlanOf(v).some((k) => k.method === method)) return false;
+    if (month !== "all" && !String(v.date).startsWith(month)) return false;
+    if (cat !== "all" && v.categoryName !== cat) return false;
     if (!ql) return true;
     return [v.number, v.payee, v.categoryName, v.particulars, ...finPlanOf(v).map((k) => k.chequeNo)].some((x) => String(x || "").toLowerCase().includes(ql));
   });
+  const groups = [];
+  list.forEach((v) => { const g = groups[groups.length - 1]; if (g && g.date === v.date) g.list.push(v); else groups.push({ date: v.date, list: [v] }); });
   const cheques = allK.filter(({ k }) => k.method === "Cheque");
+  const selList = vouchers.filter((v) => sel.has(v.id) && canAp(v));
+  const toggle = (id) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const pickTab = (id) => { setTab((x) => (x === id ? "all" : id)); setSel(new Set()); };
 
-  const tabs = [
-    { id: "all", label: "All" },
-    ...(myRule ? [{ id: "mine", label: "For my approval", count: forMe.length }] : []),
-    { id: "pending", label: "Pending", count: pending.length },
-    { id: "approved", label: "Approved / Scheduled" },
-    { id: "paid", label: "Paid" },
-    { id: "rejected", label: "Rejected" },
-    { id: "cancelled", label: "Cancelled" },
-    { id: "cheques", label: "Cheque Register" },
-    ...(isAdmin ? [{ id: "settings", label: "Voucher Settings" }] : []),
+  async function approveSelected() {
+    if (!selList.length) return;
+    if (!window.confirm(`${t("Approve")} ${selList.length} ${t("vouchers")} · ${fmtMoney(sumV(selList))}?`)) return;
+    setBulkBusy(true);
+    try {
+      const r = await finBulkApprove(selList, currentUser);
+      setSel(new Set());
+      if (r.skipped.length) alert(`${r.ok} ${t("approved")}. ${t("Open these one by one to check the plan")}: ${r.skipped.join(", ")}${r.msg ? ` — ${r.msg}` : ""}`);
+    } catch (e) { console.error(e); alert(t("Could not save. Check your internet connection and try again.")); }
+    setBulkBusy(false);
+  }
+
+  const catTotals = {};
+  paidMonth.forEach((x) => { catTotals[x.v.categoryName] = (catTotals[x.v.categoryName] || 0) + x.amount; });
+  const catRows = Object.entries(catTotals).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const catMax = catRows.length ? catRows[0][1] : 1;
+  const barColors = ["#D9A632", "#8b5cf6", "#0ea5e9", "#ec4899", "#10b981", "#64748b"];
+  const chqList = allK.filter(({ v, k }) => (v.status === "Approved" || v.status === "Pending") && k.method === "Cheque" && k.status !== "Paid" && k.date <= finAddDays(today, 7)).sort((a, b) => String(a.k.date).localeCompare(String(b.k.date)));
+
+  const pipe = [
+    { id: "pending", n: pending.length, c: "#f59e0b", label: "Waiting approval", value: fmtMoney(sumV(pending)), sub: myRule ? `${forMe.length} ${t("for you")}${forMe.length ? ` · ${t("tap to approve")}` : ""}` : `${pending.length} ${t("vouchers")}` },
+    { id: "approved", n: approved.length, c: "#0ea5e9", label: "Approved · ready to pay", value: fmtMoney(approved.reduce((s, v) => s + unpaid(v), 0)), sub: `${dueNow.length} ${t("due now")}${chqSoon.length ? ` · ${chqSoon.length} ${t("cheque later")}` : ""}` },
+    { id: "paid", n: "✓", c: "#10b981", label: "Paid this month", value: fmtMoney(paidMonth.reduce((s, x) => s + x.amount, 0)), sub: `${paidMonth.length} ${t("payments")} · ${t("cash")} ${short(paidBy("Cash"))} · ${t("bank")} ${short(paidBy("Bank") + paidBy("Cheque"))}` },
+    { id: "closed", n: "!", c: "#e11d48", label: "Rejected / cancelled", value: String(closed.length), sub: t("this month") },
   ];
-  const stLabel = (v) => {
-    const st = states.get(v.id);
-    if (st.key === "due" || st.key === "scheduled") {
-      return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11.5px] font-bold whitespace-nowrap ${st.overdue ? "bg-rose-400/15 text-rose-500" : st.key === "due" ? "bg-emerald-400/15 text-emerald-500" : "bg-sky-400/15 text-sky-500"}`}>{t(st.label)}{st.total > 1 ? ` · ${st.paidCount}/${st.total}` : ""}</span>;
-    }
-    return <FinPill status={v.status} />;
-  };
+  const chip = (on) => `shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-bold border transition ${on ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`;
 
   return (
     <div>
       <FinPageHead
         title="Payment Vouchers"
-        sub={t("Cashier → approver (scan + approve + sign) → cashier (scan + pay)")}
+        sub={t("Every rupee that goes out — made, approved, paid.")}
         right={(
           <>
+            <Btn variant="ghost" onClick={() => setTab(tab === "cheques" ? "all" : "cheques")}>🧾 {t("Cheque Register")}</Btn>
+            {isAdmin && <Btn variant="ghost" onClick={() => setTab(tab === "settings" ? "all" : "settings")}>⚙ {t("Settings")}</Btn>}
             {myRule && settings.signMode === "digital" && <Btn variant="ghost" onClick={() => setSigOpen(true)}>✍ {t("My Signature")}</Btn>}
             {hrAllow(currentUser, "voucher.create") && <Btn onClick={() => setForm(true)}><UiIcon name="plus" className="w-4 h-4" />{t("New Voucher")}</Btn>}
           </>
         )}
       />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        <FinKpi label="Pending approval" value={fmtMoney(sumV(pending))} tone="text-amber-500" sub={`${pending.length} ${t("vouchers")}`} />
-        <FinKpi label="Due now" value={fmtMoney(sumK(dueNow))} tone="text-emerald-500" sub={`${dueNow.length} ${t("kisht")}`} />
-        <FinKpi label="Paid this month" value={fmtMoney(sumK(paidMonth))} tone="text-sky-500" sub={`${paidMonth.length} ${t("payments")}`} />
-        <FinKpi label="For my approval" value={String(forMe.length)} tone={forMe.length ? "text-rose-400" : "ct-h"} sub={myRule ? (myRule.mode === "unlimited" ? t("Unlimited") : `${t("up to")} ${fmtMoney(myRule.limit)}`) : t("No approval rights")} />
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 mb-4" data-vch-pipe="1">
+        {pipe.map((p) => (
+          <button key={p.id} type="button" data-vch-stage={p.id} onClick={() => pickTab(p.id)} className="ct-card text-start px-4 py-3.5 transition"
+            style={tab === p.id ? { background: "#FFF8E6", boxShadow: "inset 0 -3px 0 #F2C14E, 0 0 0 1.5px #F2C14E" } : undefined}>
+            <div className="flex items-center gap-2 text-[12px] font-bold ct-t2">
+              <span className="rounded-full text-white text-[11px] font-black flex items-center justify-center" style={{ width: 22, height: 22, background: p.c }}>{p.n}</span>{t(p.label)}
+            </div>
+            <div className="ct-display text-[22px] font-bold ct-h tabular-nums mt-1.5">{p.value}</div>
+            <div className="text-[12px] ct-t3 truncate">{p.sub}</div>
+          </button>
+        ))}
       </div>
-
-      <FinTabs tabs={tabs} value={tab} onChange={setTab} />
 
       {tab === "settings" && isAdmin ? (
         <div className="mt-4"><VoucherSettingsPanel fin={fin} users={users} currentUser={currentUser} /></div>
       ) : tab === "cheques" ? (
-        <div className="ct-card mt-4 overflow-x-auto">
+        <div className="ct-card mt-2 overflow-x-auto">
+          <div className="px-4 pt-3.5 pb-1 flex items-center justify-between"><div className="ct-display text-[16px] font-bold ct-h">🧾 {t("Cheque Register")}</div><Btn small variant="ghost" onClick={() => setTab("all")}>✕ {t("Close")}</Btn></div>
           <table className="w-full text-[13px] min-w-[860px]">
             <thead><tr className="text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">
               {["Cheque No", "Cheque Date", "Bank", "Payee", "Amount", "Type", "Voucher", "Status", "Cleared"].map((h) => <th key={h} className="px-3 py-2.5 text-start">{t(h)}</th>)}
@@ -17604,54 +17897,128 @@ function VouchersPage({ currentUser, users, branches, settings: company }) {
         </div>
       ) : (
         <>
-          <div className="mt-3 mb-3 relative max-w-md">
-            <UiIcon name="search" className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input className={`${inputCls} !ps-9`} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search voucher, payee, cheque…")} />
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            <div className="relative w-full sm:w-80">
+              <UiIcon name="search" className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input className={`${inputCls} !ps-9`} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search voucher, payee, cheque no…")} />
+            </div>
+            <div className="flex gap-1.5 overflow-x-auto ct-scroll pb-0.5 max-w-full">
+              <button type="button" className={chip(tab === "all" && method === "all")} onClick={() => { setTab("all"); setMethod("all"); }}>{t("All")}</button>
+              {myRule && <button type="button" className={chip(tab === "mine")} onClick={() => pickTab("mine")}>{t("For my approval")}{forMe.length ? ` · ${forMe.length}` : ""}</button>}
+              {[["Cash", "💵 Cash"], ["Bank", "🏦 Bank"], ["Cheque", "🧾 Cheque"]].map(([m, l]) => <button key={m} type="button" data-vch-method={m} className={chip(method === m)} onClick={() => setMethod(method === m ? "all" : m)}>{t(l)}</button>)}
+            </div>
+            <select className={`${inputCls} !w-auto !py-1.5 !rounded-full`} value={month} onChange={(e) => setMonth(e.target.value)}>
+              <option value="all">📅 {t("All months")}</option>
+              {months.map((m) => <option key={m} value={m}>{finMonthLabel(m + "-01")}</option>)}
+            </select>
+            <select className={`${inputCls} !w-auto !py-1.5 !rounded-full`} value={cat} onChange={(e) => setCat(e.target.value)}>
+              <option value="all">{t("All categories")}</option>
+              {cats.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
           </div>
-          <div className="ct-card overflow-hidden">
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-[13px]">
-                <thead><tr className="text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">
-                  {["Voucher", "Date", "Category", "Payee", "Amount", "Plan", "Status"].map((h) => <th key={h} className={`px-3 py-2.5 ${h === "Amount" ? "text-end" : "text-start"}`}>{t(h)}</th>)}
-                </tr></thead>
-                <tbody>
-                  {list.length === 0 && <tr><td colSpan={7}><FinEmpty text="No vouchers here." /></td></tr>}
-                  {list.map((v) => {
+
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-4">
+            <div className="ct-card overflow-hidden min-w-0">
+              {list.length === 0 && <FinEmpty text="No vouchers here." />}
+              {groups.map((g) => (
+                <div key={g.date}>
+                  <div className="flex justify-between px-4 pt-3 pb-1.5 text-[11.5px] font-extrabold tracking-wider text-slate-500 uppercase">
+                    <span>{g.date === today ? `${t("Today")} · ` : ""}{fmtDate(g.date)}</span><span className="tabular-nums">{fmtMoney(sumV(g.list))}</span>
+                  </div>
+                  {g.list.map((v) => {
                     const st = states.get(v.id);
+                    const ic = vchIcon(v.categoryName);
+                    const [stt, stc] = vchStateText(v, st);
+                    const k0 = st.next || finPlanOf(v)[0] || {};
+                    const mIcon = k0.method === "Cheque" ? "🧾" : k0.method === "Bank" ? "🏦" : "💵";
+                    const mSub = st.key === "paid" ? (k0.paid ? `${t("Paid by")} ${k0.paid.by.name}` : t("Paid")) : k0.method === "Cheque" ? [k0.bankName || k0.accountName, k0.chequeNo, fmtDate(k0.date)].filter(Boolean).join(" · ") : k0.method === "Bank" ? (k0.bankName || k0.accountName || t("Account")) : st.key === "due" ? t("Due today") : t("From cash in hand");
+                    const linked = vchLinkRef(fin, v);
+                    const ap = canAp(v);
+                    const pay = !ap && st.key === "due" && canPayRole;
+                    const checked = sel.has(v.id);
                     return (
-                      <tr key={v.id} className="border-b border-slate-100 hover:bg-slate-50 cursor-pointer" onClick={() => setOpen({ id: v.id })}>
-                        <td className="px-3 py-2.5 font-bold ct-h whitespace-nowrap">{v.number}</td>
-                        <td className="px-3 py-2.5 whitespace-nowrap">{fmtDate(v.date)}</td>
-                        <td className="px-3 py-2.5">{v.categoryName}</td>
-                        <td className="px-3 py-2.5"><div className="font-semibold ct-h">{v.payee}</div>{v.particulars && <div className="text-[11.5px] ct-t3 truncate max-w-[240px]">{v.particulars}</div>}</td>
-                        <td className="px-3 py-2.5 text-end font-bold tabular-nums ct-h whitespace-nowrap">{fmtMoney(v.amount)}</td>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-[12.5px]">{st.total > 1 ? `${st.total} kisht · ` : ""}{finMethodSummary(v)}{st.next && v.status === "Approved" ? <div className="text-[11.5px] ct-t3">{t("next")} {fmtDate(st.next.date)}</div> : null}</td>
-                        <td className="px-3 py-2.5">{stLabel(v)}</td>
-                      </tr>
+                      <div key={v.id} data-vch-row={v.number} onClick={() => setOpen({ id: v.id })}
+                        className="flex items-center gap-3 px-4 py-2.5 border-t border-slate-100 cursor-pointer hover:bg-slate-50"
+                        style={checked ? { background: "#FFFBEF" } : undefined}>
+                        <span className="hidden sm:flex shrink-0" style={{ width: 18 }} onClick={(e) => e.stopPropagation()}>
+                          {ap && <input type="checkbox" data-vch-check={v.number} className="w-[18px] h-[18px] cursor-pointer" style={{ accentColor: "#D9A632" }} checked={checked} onChange={() => toggle(v.id)} />}
+                        </span>
+                        <span className="shrink-0 rounded-xl flex items-center justify-center text-[19px]" style={{ width: 40, height: 40, background: ic.bg }}>{ic.ic}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold ct-h text-[14px] truncate">{v.payee}</div>
+                          <div className="text-[12.5px] ct-t2 truncate">{[v.particulars, linked].filter(Boolean).join(" · ") || v.categoryName}</div>
+                          <div className="text-[11.5px] ct-t3 truncate">{v.number} · {v.categoryName}{v.createdBy ? ` · ${t("by")} ${v.createdBy.name}` : ""}</div>
+                        </div>
+                        <div className="hidden lg:block shrink-0 text-[12.5px] font-semibold ct-h" style={{ width: 150 }}>
+                          {mIcon} {st.total > 1 ? `${st.total} ${t("kisht")} · ` : ""}{t(k0.method === "Bank" ? "Bank" : k0.method || "Cash")}
+                          <div className="text-[11.5px] ct-t3 font-medium truncate">{mSub}</div>
+                        </div>
+                        <div className="shrink-0 text-end font-extrabold ct-h tabular-nums text-[14.5px]" style={{ minWidth: 96 }}>{fmtMoney(v.amount)}</div>
+                        <div className="hidden md:block shrink-0" style={{ width: 140 }}>
+                          <VchDots v={v} st={st} />
+                          <div className="text-[11.5px] font-bold mt-1 truncate" style={{ color: stc }} data-vch-state={v.number}>{t(stt)}</div>
+                        </div>
+                        <div className="hidden sm:flex shrink-0 justify-end" style={{ width: 92 }} onClick={(e) => e.stopPropagation()}>
+                          {ap ? <Btn small onClick={() => setOpen({ id: v.id, action: { name: "approve" } })}>✓ {t("Approve")}</Btn>
+                            : pay ? <Btn small variant="dark" onClick={() => setOpen({ id: v.id, k: st.nextIdx + 1, action: { name: "pay", arg: st.next.id } })}>💵 {t("Pay")}</Btn>
+                              : <Btn small variant="ghost" onClick={() => setOpen({ id: v.id, action: { name: "print" } })}><UiIcon name="printer" className="w-3.5 h-3.5" /></Btn>}
+                        </div>
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-            <div className="md:hidden divide-y divide-slate-200/60">
-              {list.length === 0 && <FinEmpty text="No vouchers here." />}
-              {list.map((v) => (
-                <button key={v.id} type="button" onClick={() => setOpen({ id: v.id })} className="w-full text-start px-4 py-3 flex items-center gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap"><span className="font-bold ct-h text-[13.5px]">{v.payee}</span>{stLabel(v)}</div>
-                    <div className="text-[12px] ct-t2 truncate">{v.number} · {v.categoryName} · {fmtDate(v.date)}</div>
-                  </div>
-                  <div className="font-bold ct-h tabular-nums">{fmtMoney(v.amount)}</div>
-                </button>
+                </div>
               ))}
+            </div>
+
+            <div className="space-y-4 min-w-0">
+              <section className="ct-card p-4">
+                <div className="flex justify-between items-baseline mb-2"><div className="ct-display text-[14.5px] font-bold ct-h">{t("Where money went")}</div><span className="text-[12px] ct-t3">{finMonthLabel(today)}</span></div>
+                {catRows.length === 0 && <div className="text-[12.5px] ct-t3 py-2">{t("Nothing paid this month yet.")}</div>}
+                {catRows.map(([name, amt], i) => (
+                  <div key={name} className="mt-2.5">
+                    <div className="flex justify-between text-[13px]"><span className="ct-t2 truncate">{vchIcon(name).ic} {name}</span><b className="ct-h tabular-nums">{fmtMoney(amt)}</b></div>
+                    <div className="mt-1 rounded-full overflow-hidden" style={{ height: 7, background: "#f1eee7" }}><i className="block h-full rounded-full" style={{ width: `${Math.max(3, (amt / catMax) * 100)}%`, background: barColors[i % barColors.length] }} /></div>
+                  </div>
+                ))}
+              </section>
+              <section className="ct-card p-4">
+                <div className="flex justify-between items-baseline mb-1"><div className="ct-display text-[14.5px] font-bold ct-h">{t("Cheques coming up")}</div><span className="text-[12px] ct-t3">{t("7 days")}</span></div>
+                {chqList.length === 0 && <div className="text-[12.5px] ct-t3 py-2">{t("No cheques due in the next 7 days.")}</div>}
+                {chqList.slice(0, 5).map(({ v, k, idx }) => {
+                  const d = parseDateValue(k.date) || new Date();
+                  return (
+                    <button key={v.id + k.id} type="button" onClick={() => setOpen({ id: v.id, k: idx + 1 })} className="w-full text-start flex items-center gap-2.5 py-2 border-t border-slate-100 text-[13px]">
+                      <span className="text-center rounded-lg font-extrabold leading-tight py-1" style={{ width: 42, background: k.date < today ? "#FEE2E2" : "#F4F2ED", color: k.date < today ? "#be123c" : "#0F1B3D" }}>{d.getDate()}<span className="block text-[10px] font-bold" style={{ color: "#64748b" }}>{d.toLocaleString("en", { month: "short" }).toUpperCase()}</span></span>
+                      <span className="min-w-0 flex-1"><b className="ct-h block truncate">{v.payee}</b><span className="text-[12px] ct-t3 truncate block">{[k.bankName || k.accountName, k.chequeNo, v.status === "Pending" ? t("not approved") : ""].filter(Boolean).join(" · ")}</span></span>
+                      <b className="ct-h tabular-nums">{vchN(k.amount)}</b>
+                    </button>
+                  );
+                })}
+                {chqList.length > 0 && <div className="text-[12px] ct-t3 mt-2">{t("Bank balance needed")}: <b className="ct-h">{fmtMoney(chqList.reduce((s, x) => s + Number(x.k.amount || 0), 0))}</b></div>}
+              </section>
             </div>
           </div>
         </>
       )}
 
-      {form && <VoucherForm fin={fin} currentUser={currentUser} branches={branches} initial={null} onClose={() => setForm(false)} onSaved={(id) => { finPendingPrintId = id; setOpen({ id }); }} />}
+      {selList.length > 0 && (
+        <div className="sticky z-40 mt-4 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-2xl" data-vch-bulk="1"
+          style={{ bottom: 16, background: "#0F1B3D", color: "#fff" }}>
+          <span className="text-[14px]"><b>{selList.length} {t("selected")}</b> · {fmtMoney(sumV(selList))}</span>
+          <span className="flex gap-2">
+            <Btn small variant="ghost" onClick={() => setSel(new Set())}>✕ {t("Clear")}</Btn>
+            <Btn small variant="danger" disabled={bulkBusy} onClick={() => setBulkReject(true)}>{t("Reject")}</Btn>
+            <Btn small disabled={bulkBusy} onClick={approveSelected}>✓ {t("Approve")} {selList.length} {t("vouchers")}</Btn>
+          </span>
+        </div>
+      )}
+      {bulkReject && (
+        <VoucherReasonModal title="Reject Voucher" label="Reason" confirmText={`${t("Reject")} ${selList.length}`} danger onClose={() => setBulkReject(false)}
+          onSubmit={async (r) => { for (const v of selList) await finRejectVoucher(v, currentUser, r); setSel(new Set()); }} />
+      )}
+      {form && <VoucherForm fin={fin} company={company} currentUser={currentUser} branches={branches} initial={null} onClose={() => setForm(false)} onSaved={(id) => { finPendingPrintId = id; setOpen({ id }); }} />}
       {open && !form && (
-        <VoucherWorkspace key={open.id + "-" + (open.k || 0)} voucherId={open.id} focusK={open.k} currentUser={currentUser} users={users} branches={branches} company={company} onClose={() => setOpen(null)} />
+        <VoucherWorkspace key={open.id + "-" + (open.k || 0) + (open.action ? open.action.name : "")} voucherId={open.id} focusK={open.k} initialAction={open.action} currentUser={currentUser} users={users} branches={branches} company={company} onClose={() => setOpen(null)} />
       )}
       {sigOpen && <MySignatureModal fin={fin} currentUser={currentUser} onClose={() => setSigOpen(false)} />}
     </div>
@@ -19805,6 +20172,8 @@ const HR_ACTIONS = [
   { id: "collection.target", label: "Collectors ke mahana target set karna" },
   { id: "salary.approve", label: "Salary slip approve (Salary Approvals portal)" },
   { id: "rates.approve", label: "Approve product rate changes (purchase, rent, profit)" },
+  { id: "purchase.check", label: "Purchase voucher check + sign" },
+  { id: "rent.approve", label: "Approve rent (truck) vouchers" },
 ];
 const HR_NAV_GROUP = {
   title: "HR",
@@ -19836,7 +20205,7 @@ const HR_TEMPLATES = {
   custom: { label: "Custom", desc: "Khud tick karein", perms: [] },
 };
 // Pages a plain (old) staff login cannot open — only admin or given access.
-const HR_MANAGE_PAGES = ["employees", "salarySheet", "salaryApprovals", "urduTranslate", "collTargets", "productRates", "profitCalc"];
+const HR_MANAGE_PAGES = ["employees", "salarySheet", "salaryApprovals", "urduTranslate", "collTargets", "productRates", "profitCalc", "purchaseVouchers", "rentVouchers"];
 
 function hrEmployeeOf(user) {
   if (!user || !user.employeeId) return null;
@@ -22171,6 +22540,690 @@ function ProfitCalcPage({ products }) {
           </tbody>
         </table>
       </section>
+    </div>
+  );
+}
+
+/* ---------------- Purchase vouchers (quantity only) → signs → payment voucher ---------------- */
+// Stored in fin.purchases with pv:true so the supplier ledger picks them up once approved.
+// The maker never sees rate or amount; Admin approval fills them from the approved Product Rates.
+const PV_STEPS = [
+  { id: "pcheck", label: "Purchase checked", who: "Purchase" },
+  { id: "acc", label: "Accounts", who: "Accounts" },
+  { id: "admin", label: "Admin approved", who: "Admin" },
+];
+const PV_METHODS = [
+  ["Cash", "💵", "From cash in hand"], ["Bank transfer", "🏦", "Account + ref no"],
+  ["Cheque", "🧾", "Cheque no + date"], ["Credit", "⏳", "Pay later · supplier balance"],
+];
+const RV_METHODS = [["Cash", "💵", "Paid to driver"], ["Bank transfer", "🏦", "To transporter"], ["Cheque", "🧾", "Cheque no + date"]];
+function pvCanSeeCost(user) { return !!user && (user.role === "admin" || hrPageAllowed(user, "productRates")); }
+function pvNextNumber(list, dateStr, pre) {
+  const d = parseDateValue(dateStr) || new Date();
+  const prefix = `${pre}-${String(d.getFullYear()).slice(2)}-${String(d.getMonth() + 1).padStart(2, "0")}-`;
+  let max = 0;
+  (list || []).forEach((x) => { if (x.number && x.number.startsWith(prefix)) max = Math.max(max, Number(x.number.slice(prefix.length)) || 0); });
+  return prefix + String(max + 1).padStart(4, "0");
+}
+function pvNext(pv) { const s = PV_STEPS.find((x) => !(pv.chain || {})[x.id]); return s ? s.id : "done"; }
+function pvMaker(user) { const a = finActor(user); const e = hrEmployeeOf(user); return { ...a, emp: e ? e.number || "" : "" }; }
+function pvCanSign(user, pv, step) {
+  if (!user || pv.status !== "Signing" || step === "done") return "";
+  const me = finUserKey(user);
+  if (user.role !== "admin") {
+    if (pv.madeBy && pv.madeBy.key === me) return "The maker cannot sign their own voucher.";
+    if (PV_STEPS.some((s) => s.id !== step && pv.chain && pv.chain[s.id] && pv.chain[s.id].by.key === me)) return "One person can sign only one step.";
+    if (step === "admin") return "Only Admin can give the final approval.";
+    if (step === "pcheck" && !hrAllow(user, "purchase.check")) return "You do not have “Purchase voucher check” access.";
+    if (step === "acc" && !hrAllow(user, "voucher.sign")) return "You do not have “Accounts sign” access.";
+  }
+  return "ok";
+}
+function pvKishtMethod(m) { return m === "Cheque" ? "Cheque" : m === "Bank transfer" ? "Bank" : "Cash"; }
+function pvMakePayVoucher(list, o, actor) {
+  const v = hrMakeVoucher(list, { payee: o.payee, particulars: o.particulars, amount: o.amount, catHint: "^Purchase", note: o.note }, actor);
+  const k = { ...v.plan[0], method: pvKishtMethod(o.pay.method), chequeNo: o.pay.chequeNo || "", bankName: o.pay.bank || "", toTitle: o.pay.payTo || o.payee };
+  if (o.pay.chequeDate) k.date = o.pay.chequeDate;
+  return { ...v, plan: [k], ...(o.supplierId ? { supplierId: o.supplierId } : {}), ...(o.ref ? { purchaseRef: o.ref } : {}) };
+}
+function pvGoods(fin, pv) {
+  const r = (fin.rents || []).filter((x) => x.purchaseId === pv.id && x.status !== "Rejected");
+  return r.length ? r[r.length - 1] : null;
+}
+function pvState(fin, pv) {
+  if (pv.status === "Cancelled") return ["Rejected", "bg-rose-400/15 text-rose-500"];
+  if (pv.status === "Signing") { const n = PV_STEPS.find((s) => s.id === pvNext(pv)); return [`Waiting · ${n ? n.label : ""}`, "bg-amber-400/20 text-amber-600"]; }
+  if (pv.pay && pv.pay.method === "Credit") return ["Approved · on credit", "bg-sky-400/15 text-sky-600"];
+  const v = (fin.vouchers || []).find((x) => x.id === pv.voucherId);
+  const i = hrSalPayInfo(v);
+  return i.key === "paid" ? ["Paid", "bg-emerald-400/15 text-emerald-600"] : ["Approved · ready to pay", "bg-sky-400/15 text-sky-600"];
+}
+function pvLocalNow() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+
+function PvMethodPick({ list, value, onChange }) {
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
+      {list.map(([m, ic, sub]) => (
+        <button key={m} type="button" onClick={() => onChange(m)} data-pay-method={m}
+          className="text-start rounded-xl px-3 py-2.5 border text-[13px] font-bold"
+          style={value === m ? { borderColor: "#1d4ed8", background: "rgba(29,78,216,.08)", color: "#1d4ed8" } : { borderColor: "rgba(148,163,184,.5)" }}>
+          {ic} {t(m)}<div className="text-[11.5px] font-semibold ct-t3">{t(sub)}</div>
+        </button>
+      ))}
+    </div>
+  );
+}
+function PvPayFields({ pay, setPay, payeeDefault }) {
+  const set = (k) => (e) => setPay({ ...pay, [k]: e.target.value });
+  if (pay.method === "Bank transfer") return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
+      <Field label="From account / bank"><input className={inputCls} value={pay.bank} onChange={set("bank")} data-pay-bank="1" /></Field>
+      <Field label="Transfer ref no"><input className={inputCls} value={pay.ref} onChange={set("ref")} data-pay-ref="1" /></Field>
+    </div>
+  );
+  if (pay.method === "Cheque") return (
+    <div className="grid grid-cols-1 md:grid-cols-4 gap-x-4">
+      <Field label="Bank"><input className={inputCls} value={pay.bank} onChange={set("bank")} data-pay-bank="1" /></Field>
+      <Field label="Cheque no *"><input className={inputCls} value={pay.chequeNo} onChange={set("chequeNo")} data-pay-cheque="1" /></Field>
+      <Field label="Cheque date"><input type="date" className={inputCls} value={pay.chequeDate} onChange={set("chequeDate")} /></Field>
+      <Field label="Pay to (name on cheque)"><input className={inputCls} value={pay.payTo} placeholder={payeeDefault} onChange={set("payTo")} /></Field>
+    </div>
+  );
+  return null;
+}
+function pvPayErr(pay) {
+  if (pay.method === "Cheque" && !String(pay.chequeNo || "").trim()) return "Enter the cheque number.";
+  if (pay.method === "Bank transfer" && !String(pay.bank || "").trim()) return "Enter the bank / account.";
+  return "";
+}
+function pvPayText(pay) {
+  if (!pay) return "—";
+  if (pay.method === "Cheque") return `Cheque ${pay.chequeNo || ""}${pay.bank ? ` · ${pay.bank}` : ""}${pay.chequeDate ? ` · ${fmtDate(pay.chequeDate)}` : ""}`;
+  if (pay.method === "Bank transfer") return `Bank · ${pay.bank || ""}${pay.ref ? ` · ref ${pay.ref}` : ""}`;
+  return t(pay.method);
+}
+
+function PurchaseVoucherModal({ fin, currentUser, products, onClose }) {
+  const [f, setF] = useState({ date: todayISO(), supplierId: (fin.suppliers[0] || {}).id || "", productId: "", tons: "", billNo: "", note: "" });
+  const [pay, setPay] = useState({ method: "Cash", bank: "", ref: "", chequeNo: "", chequeDate: "", payTo: "" });
+  const [newSup, setNewSup] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const prods = products || [];
+  const p = prods.find((x) => x.id === f.productId);
+  const x = prRates(p || {});
+  const upt = x.upt || (p && /bag/i.test(p.unit || "") ? 20 : p && /kg/i.test(p.unit || "") ? 1000 : 0);
+  const units = roundMoney((Number(f.tons) || 0) * upt);
+  const see = pvCanSeeCost(currentUser);
+  const sp = fin.suppliers.find((s) => s.id === f.supplierId);
+  async function save() {
+    if (!sp) { alert(t("Choose the supplier.")); return; }
+    if (!p) { alert(t("Choose the product.")); return; }
+    if (!(Number(f.tons) > 0)) { alert(t("Enter the quantity in tons.")); return; }
+    const e = pvPayErr(pay); if (e) { alert(t(e)); return; }
+    setBusy(true);
+    try {
+      await finMutate("purchases", (list) => [...list, {
+        id: uid("pur"), pv: true, number: pvNextNumber(list, f.date, "PV"), date: f.date, supplierId: sp.id, supplierName: sp.name, billNo: String(f.billNo).trim(),
+        productId: p.id, productName: p.name, unit: p.unit || "", tons: Number(f.tons), units, upt,
+        pay: { ...pay, payTo: pay.payTo || sp.name }, note: String(f.note).trim(), madeBy: pvMaker(currentUser), createdAt: new Date().toISOString(),
+        chain: {}, status: "Signing", items: [], total: 0,
+      }]);
+      onClose();
+    } finally { setBusy(false); }
+  }
+  return (
+    <Modal title="New Purchase Voucher" onClose={onClose} wide>
+      <div className="text-[11px] font-bold tracking-[.14em] ct-t3 uppercase mb-2">1 · {t("What was bought")}</div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
+        <Field label="Supplier *">
+          <div className="flex gap-2">
+            <select className={inputCls} value={f.supplierId} onChange={(e) => setF({ ...f, supplierId: e.target.value })} data-pv-supplier="1">
+              <option value="">{t("— choose —")}</option>
+              {fin.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <Btn variant="ghost" onClick={() => setNewSup(true)}>+ {t("New")}</Btn>
+          </div>
+        </Field>
+        <Field label="Product *">
+          <select className={inputCls} value={f.productId} onChange={(e) => setF({ ...f, productId: e.target.value })} data-pv-product="1">
+            <option value="">{t("— choose —")}</option>
+            {prods.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Date"><input type="date" className={inputCls} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+        <Field label="Tons *"><input type="number" className={inputCls} value={f.tons} onChange={(e) => setF({ ...f, tons: e.target.value })} data-pv-tons="1" /></Field>
+        <Field label={p ? `${p.unit || "Units"} (${upt || "?"} ${t("per ton")})` : "Bags"}><div className={`${inputCls} !bg-slate-50`} data-pv-units="1">{units ? fmtQty(units) : "—"}</div></Field>
+        <Field label="Supplier bill no"><input className={inputCls} value={f.billNo} onChange={(e) => setF({ ...f, billNo: e.target.value })} /></Field>
+      </div>
+      {p && !x.has && <div className="text-[12.5px] text-amber-600 mb-2">⚠ {t("This product has no approved rates yet — Admin must set them in Product Rates before approval.")}</div>}
+      <div className="rounded-xl px-3 py-2 mb-3 text-[12.5px] ct-t2" style={{ border: "1px dashed rgba(148,163,184,.7)" }}>
+        🔒 {see && x.has && Number(f.tons) > 0 ? <>{t("Estimated (approved rate)")}: <b className="ct-h">{fmtMoney(Number(f.tons) * x.pur)}</b> · {prNum(x.pur)} / {t("ton")} — {t("hidden from logins without Product Rates access")}</> : t("Rate and amount come from the rate set by Admin — not shown here.")}
+      </div>
+      <div className="text-[11px] font-bold tracking-[.14em] ct-t3 uppercase mb-2">2 · {t("Payment")}</div>
+      <PvMethodPick list={PV_METHODS} value={pay.method} onChange={(m) => setPay({ ...pay, method: m })} />
+      <PvPayFields pay={pay} setPay={setPay} payeeDefault={sp ? sp.name : ""} />
+      <Field label="Note"><input className={inputCls} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+      <div className="text-[12px] ct-t3 mb-3">{t("Made by")} <b className="ct-h">{finActor(currentUser).name}</b>{pvMaker(currentUser).emp ? ` · ${pvMaker(currentUser).emp}` : ""} · {t("then: Purchase check → Accounts → Admin → Cashier. The maker cannot sign their own voucher.")}</div>
+      <div className="flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={busy}>✓ {t("Save · send for signing")}</Btn></div>
+      {newSup && <SupplierModal onClose={() => setNewSup(false)} onSaved={(id) => setF((y) => ({ ...y, supplierId: id }))} />}
+    </Modal>
+  );
+}
+
+async function pvSign(pv, step, user, products) {
+  const actor = finActor(user);
+  const at = new Date().toISOString();
+  if (step !== "admin") {
+    let ok = false;
+    await finMutate("purchases", (l) => l.map((x) => {
+      if (x.id !== pv.id || x.status !== "Signing" || pvNext(x) !== step) return x;
+      ok = true; return { ...x, chain: { ...(x.chain || {}), [step]: { by: actor, at } } };
+    }));
+    return ok ? "" : "This voucher was already updated by someone else.";
+  }
+  const p = (products || []).find((q) => q.id === pv.productId);
+  const x = prRates(p || {});
+  if (!p || !x.has) return "Set the approved rates for this product in Product Rates first.";
+  const rate = x.pur, total = roundMoney(pv.tons * rate);
+  let vId = "";
+  if (pv.pay.method !== "Credit") {
+    await finMutate("vouchers", (l) => {
+      const v = pvMakePayVoucher(l, { payee: pv.supplierName, supplierId: pv.supplierId, ref: pv.id, amount: total, pay: pv.pay,
+        particulars: `Purchase ${pv.number} · ${pv.productName} ${fmtQty(pv.tons)} ton (${fmtQty(pv.units)} ${pv.unit})${pv.billNo ? ` · bill ${pv.billNo}` : ""}`, note: `Made by ${pv.madeBy ? pv.madeBy.name : ""}` }, actor);
+      vId = v.id; return [...l, v];
+    });
+  }
+  let ok = false;
+  await finMutate("purchases", (l) => l.map((y) => {
+    if (y.id !== pv.id || y.status !== "Signing") return y;
+    ok = true;
+    return { ...y, chain: { ...(y.chain || {}), admin: { by: actor, at } }, status: "Active", rate, total, voucherId: vId,
+      items: [{ name: pv.productName, qty: pv.tons, unit: "Ton", rate, amount: total }] };
+  }));
+  if (!ok && vId) await finMutate("vouchers", (l) => l.filter((v) => v.id !== vId));
+  return ok ? "" : "This voucher was already updated by someone else.";
+}
+
+function PvSignChips({ pv }) {
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      <span className="rounded px-1.5 py-0.5 text-[10.5px] font-bold bg-emerald-400/15 text-emerald-600" title={pv.madeBy ? pv.madeBy.name : ""}>✓ {t("Made")}</span>
+      {PV_STEPS.map((s) => {
+        const c = (pv.chain || {})[s.id];
+        const nx = pv.status === "Signing" && pvNext(pv) === s.id;
+        return <span key={s.id} title={c ? `${c.by.name} · ${fmtDateTime(c.at)}` : ""} className={`rounded px-1.5 py-0.5 text-[10.5px] font-bold ${c ? "bg-emerald-400/15 text-emerald-600" : nx ? "bg-amber-400/20 text-amber-600" : "ct-chip ct-t3"}`}>{c ? "✓" : nx ? "⏳" : "○"} {t(s.who)}</span>;
+      })}
+    </span>
+  );
+}
+
+function PurchaseVoucherHalf({ pv, company }) {
+  const N = "#0F1B3D", A = "#1D4ED8", line = "#D6DCE5", mute = "#64748B";
+  const showAmt = pv.status === "Active" && Number(pv.total) > 0;
+  const box = { border: `1px solid ${line}`, borderRadius: "2mm", padding: "1.8mm 3mm" };
+  const cap = (en, ur) => <div style={{ display: "flex", justifyContent: "space-between", fontSize: "7.5px", fontWeight: 800, color: mute, letterSpacing: ".12em", marginBottom: ".6mm" }}><span>{en}</span><span style={{ ...HR_UR, fontSize: "8.5px" }}>{ur}</span></div>;
+  const kv = (k, v) => <div style={{ display: "flex", justifyContent: "space-between", gap: "2mm", fontSize: "9.2px", padding: ".5mm 0" }}><span style={{ color: "#475569" }}>{k}</span><b style={{ textAlign: "right" }}>{v || "—"}</b></div>;
+  const q = (k, v, hi) => <div style={{ padding: "1.6mm 2.4mm", borderLeft: `1px solid ${line}`, background: hi ? "#EFF6FF" : "#fff" }}><div style={{ fontSize: "7px", fontWeight: 800, color: mute, letterSpacing: ".1em" }}>{k}</div><b style={{ fontSize: "13px", color: hi ? A : "#0F172A" }}>{v}</b></div>;
+  const sg = (n, label, c, extra) => (
+    <div style={{ border: c ? "1px solid #6EE7B7" : "1px solid #C3CAD6", background: c ? "#F0FDF4" : "#fff", borderRadius: "1.8mm", height: "16mm", padding: "1.2mm 1.8mm", display: "flex", flexDirection: "column", fontSize: "6.8px", fontWeight: 800, color: "#334155", letterSpacing: ".05em" }}>
+      <div>{n} · {label}</div>
+      {c ? <div style={{ fontWeight: 700, color: "#047857", fontSize: "7.5px", marginTop: "1mm", letterSpacing: 0 }}>✓ {c.by.name} · {fmtDate(String(c.at).slice(0, 10))}</div> : extra ? <div style={{ fontWeight: 600, color: "#475569", marginTop: "1mm", letterSpacing: 0 }}>{extra}</div> : null}
+      <div style={{ marginTop: "auto", borderTop: "1px solid #475569", paddingTop: ".6mm", display: "flex", justifyContent: "space-between", fontWeight: 600, letterSpacing: 0, color: mute }}><span>Sign</span><span>__/__</span></div>
+    </div>
+  );
+  const ch = pv.chain || {};
+  return (
+    <div style={{ width: "210mm", height: "145mm", padding: "4.5mm 7mm 0", boxSizing: "border-box", position: "relative", display: "flex", flexDirection: "column", overflow: "hidden", background: "#fff", color: "#0F172A", fontFamily: "Inter, Arial, sans-serif", fontSize: "10px", lineHeight: 1.35, breakInside: "avoid" }}>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: "1.4mm", background: `linear-gradient(90deg,${N},${A})` }} />
+      <div style={{ display: "flex", alignItems: "center", gap: "3mm", marginTop: "1mm", flexShrink: 0 }}>
+        <div style={{ width: "11mm", height: "11mm", background: N, color: "#F2C14E", borderRadius: "2mm", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: "13px" }}>{uiInitials(company.companyName)}</div>
+        <div><div style={{ fontSize: "16px", fontWeight: 800, textTransform: "uppercase", lineHeight: 1.1 }}>{company.companyName}</div><div style={{ fontSize: "7.5px", fontWeight: 700, letterSpacing: ".12em", color: A }}>CONSTRUCTION MATERIALS SUPPLIER</div></div>
+        <div style={{ marginLeft: "auto", textAlign: "right", fontSize: "8.5px", color: "#475569", lineHeight: 1.5 }}>{company.companyAddress}{company.companyAddress && <br />}{company.companyPhone ? `Ph: ${company.companyPhone}` : ""}</div>
+      </div>
+      <div style={{ marginTop: "2.6mm", background: N, color: "#fff", borderRadius: "2.5mm", padding: "2.2mm 4mm", display: "flex", alignItems: "center", flexShrink: 0 }}>
+        <div>
+          <div style={{ fontSize: "8px", fontWeight: 700, color: "#F2C14E", letterSpacing: ".16em", display: "flex", gap: "2.5mm", alignItems: "center" }}>PURCHASE PAYMENT VOUCHER <span style={{ ...HR_UR, fontSize: "10.5px" }}>خریداری ادائیگی واؤچر</span></div>
+          <div style={{ fontSize: "15px", fontWeight: 800 }}>{pv.supplierName} · <span style={{ color: "#93C5FD" }}>{pv.productName} · {fmtQty(pv.tons)} ton · {fmtQty(pv.units)} {String(pv.unit || "").toLowerCase()}</span></div>
+        </div>
+        <b style={{ marginLeft: "auto", background: "#fff", color: "#0F172A", borderRadius: "1.6mm", padding: "1.2mm 3mm", fontSize: "13px" }}>{pv.number}</b>
+        <span style={{ marginLeft: "2.4mm", background: "#DBEAFE", color: "#1E3A8A", borderRadius: "1.4mm", padding: "1.2mm 2.4mm", fontSize: "8px", fontWeight: 800, letterSpacing: ".1em" }}>{String(pv.pay.method).toUpperCase()}</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr .9fr", gap: "2.4mm", marginTop: "2.2mm", flexShrink: 0 }}>
+        <div style={box}>{cap("SUPPLIER", "سپلائر")}{kv("Name", pv.supplierName)}{kv("Supplier bill no", pv.billNo)}{kv("Date", fmtDate(pv.date))}</div>
+        <div style={box}>{cap("PAYMENT", "ادائیگی")}{kv("Method", pv.pay.method === "Bank transfer" ? `Bank · ${pv.pay.bank}` : pv.pay.method === "Cheque" ? `Cheque${pv.pay.bank ? ` · ${pv.pay.bank}` : ""}` : pv.pay.method)}{pv.pay.method === "Cheque" ? <>{kv("Cheque no", pv.pay.chequeNo)}{kv("Cheque date", pv.pay.chequeDate ? fmtDate(pv.pay.chequeDate) : "")}</> : pv.pay.method === "Bank transfer" ? kv("Ref no", pv.pay.ref) : kv("Pay to", pv.pay.payTo)}</div>
+        <div style={box}>{cap("MADE BY", "تیار کنندہ")}{kv("Employee", pv.madeBy ? pv.madeBy.name : "")}{kv("ID", pv.madeBy ? pv.madeBy.emp : "")}{kv("Time", fmtDateTime(pv.createdAt))}</div>
+      </div>
+      <div style={{ marginTop: "2.2mm", display: "grid", gridTemplateColumns: "1.3fr .8fr .8fr .9fr 1.3fr", border: `1px solid ${line}`, borderRadius: "2mm", overflow: "hidden", flexShrink: 0 }}>
+        <div style={{ padding: "1.6mm 2.4mm" }}><div style={{ fontSize: "7px", fontWeight: 800, color: mute, letterSpacing: ".1em" }}>PRODUCT</div><b style={{ fontSize: "13px" }}>{pv.productName}</b></div>
+        {q("TONS", fmtQty(pv.tons))}{q(`${String(pv.unit || "UNITS").toUpperCase()} / TON`, fmtQty(pv.upt))}{q(`TOTAL ${String(pv.unit || "UNITS").toUpperCase()}`, fmtQty(pv.units), true)}{q("RATE / TON", showAmt ? prNum(pv.rate) : "After approval")}
+      </div>
+      <div style={{ marginTop: "2.2mm", display: "grid", gridTemplateColumns: "1fr auto", border: `1.3px solid ${A}`, borderRadius: "2.5mm", overflow: "hidden", flexShrink: 0 }}>
+        <div style={{ background: "#EFF6FF", padding: "2mm 4mm" }}><div style={{ fontSize: "7.5px", fontWeight: 800, color: A, letterSpacing: ".12em" }}>AMOUNT PAYABLE TO SUPPLIER</div><div style={{ fontSize: "8.5px", fontWeight: 700, marginTop: ".6mm" }}>{showAmt ? finAmountInWords(pv.total).toUpperCase() : "Filled from the approved rate after Admin approval"}</div></div>
+        <div style={{ background: A, color: "#fff", fontSize: "20px", fontWeight: 800, padding: "0 5mm", display: "flex", alignItems: "center" }}>{showAmt ? fmtMoney(pv.total) : "—"}</div>
+      </div>
+      <div style={{ ...box, marginTop: "2mm", flexGrow: 1 }}>{cap("REMARKS", "تفصیل")}<div style={{ fontSize: "9.5px" }}>{pv.note}</div></div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: "2mm", margin: "2mm 0", flexShrink: 0 }}>
+        {sg(1, "MADE BY", pv.madeBy ? { by: pv.madeBy, at: pv.createdAt } : null)}{sg(2, "PURCHASE CHECKED", ch.pcheck)}{sg(3, "ACCOUNTS", ch.acc)}{sg(4, "ADMIN APPROVED", ch.admin)}{sg(5, "CASHIER · PAID", null, "Received by ________")}
+      </div>
+      <div style={{ margin: "0 -7mm", background: N, color: "#CBD5E1", fontSize: "7.5px", padding: "1.4mm 7mm", display: "flex", justifyContent: "space-between", flexShrink: 0 }}>
+        <span>{showAmt ? "Approved · amount from the approved purchase rate" : "Quantity copy · rate and amount print after Admin approval"}</span><b style={{ color: "#fff" }}>{pv.number}</b>
+      </div>
+    </div>
+  );
+}
+function PvPrintDialog({ pv, company, onClose }) {
+  return (
+    <PrintDialog kind="pv1" title="Print Purchase Voucher" subtitle={`${pv.number} · ${pv.supplierName}`} includeDefs={[]}
+      sizeOrder={["half"]} defaultSize="half" copyLabels={[[1, "1 Copy"], [2, "2 Copies (Office + Supplier)"]]}
+      fileName={`Purchase Voucher ${pv.number}`} onClose={onClose}
+      renderDoc={(p) => <div style={{ width: "210mm", background: "#fff" }}>{Array.from({ length: p.copies || 1 }).map((_, i) => <div key={i} style={i ? { breakBefore: "page", pageBreakBefore: "always" } : undefined}><PurchaseVoucherHalf pv={pv} company={company} /></div>)}</div>} />
+  );
+}
+
+function PurchaseVouchersPage({ currentUser, products, settings }) {
+  useLanguage();
+  const fin = useFin();
+  const [modal, setModal] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [q, setQ] = useState("");
+  if (!fin.loaded) return <HrLoading />;
+  const see = pvCanSeeCost(currentUser);
+  const list = (fin.purchases || []).filter((x) => x.pv).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    .filter((x) => !q || `${x.number} ${x.supplierName} ${x.productName} ${x.billNo}`.toLowerCase().includes(q.toLowerCase()));
+  const mine = list.filter((x) => pvCanSign(currentUser, x, pvNext(x)) === "ok").length;
+  const month = todayISO().slice(0, 7);
+  async function sign(pv) {
+    const step = pvNext(pv);
+    const why = pvCanSign(currentUser, pv, step);
+    if (why !== "ok") { alert(t(why)); return; }
+    const st = PV_STEPS.find((s) => s.id === step);
+    if (!confirm(`${t(st.label)} — ${pv.number}?`)) return;
+    setBusy(pv.id);
+    try { const e = await pvSign(pv, step, currentUser, products); if (e) alert(t(e)); } finally { setBusy(""); }
+  }
+  async function reject(pv) {
+    if (pvCanSign(currentUser, pv, pvNext(pv)) !== "ok") { alert(t("You cannot reject this voucher.")); return; }
+    const reason = (prompt(t("Reason for rejecting?")) || "").trim();
+    if (!reason) return;
+    await finMutate("purchases", (l) => l.map((x) => (x.id === pv.id && x.status === "Signing" ? { ...x, status: "Cancelled", rejected: { by: finActor(currentUser), at: new Date().toISOString(), reason } } : x)));
+  }
+  return (
+    <div>
+      <FinPageHead title="Purchase Vouchers" sub={t("Quantity and payment only · rate and amount come from approved Product Rates")} right={<Btn onClick={() => setModal({ kind: "new" })}>+ {t("New Purchase Voucher")}</Btn>} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <FinKpi label="Waiting for your sign" value={mine} tone={mine ? "text-amber-500" : "ct-h"} />
+        <FinKpi label="In signing" value={list.filter((x) => x.status === "Signing").length} />
+        <FinKpi label="Approved this month" value={list.filter((x) => x.status === "Active" && String(x.chain && x.chain.admin ? x.chain.admin.at : "").slice(0, 7) === month).length} tone="text-emerald-500" />
+        <FinKpi label="Goods on the way" value={list.filter((x) => x.status !== "Cancelled" && !pvGoods(fin, x)).length} sub={t("no rent voucher yet")} />
+      </div>
+      <section className="ct-card p-3 sm:p-4 overflow-x-auto">
+        <div className="flex justify-end mb-2"><input className={`${inputCls} !w-64`} placeholder={t("Search")} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {list.length === 0 && <FinEmpty text={t("No purchase vouchers yet.")} />}
+        {list.length > 0 && (
+          <table className="w-full text-[13px] min-w-[1180px]">
+            <thead><tr className="ct-t3 text-[11px] uppercase">{["Voucher", "Supplier", "Product · qty", "Payment", "Made by", "Signs", ...(see ? ["Amount"] : []), "Status", "Goods", ""].map((h, i) => <th key={i} className={`py-2 pe-3 font-bold ${h === "Amount" ? "text-end" : "text-start"}`}>{t(h)}</th>)}</tr></thead>
+            <tbody>
+              {list.map((pv) => {
+                const [stTxt, stTone] = pvState(fin, pv);
+                const g = pvGoods(fin, pv);
+                const can = pvCanSign(currentUser, pv, pvNext(pv)) === "ok";
+                return (
+                  <tr key={pv.id} className="border-t border-slate-200/60 align-top" data-pv-row={pv.number}>
+                    <td className="py-2.5 pe-3"><b className="ct-h">{pv.number}</b><div className="text-[11.5px] ct-t3">{fmtDate(pv.date)}</div></td>
+                    <td className="py-2.5 pe-3"><div className="ct-h font-semibold">{pv.supplierName}</div>{pv.billNo && <div className="text-[11.5px] ct-t3">{t("Bill")} {pv.billNo}</div>}</td>
+                    <td className="py-2.5 pe-3"><div className="ct-h font-semibold">{pv.productName}</div><div className="text-[12px] ct-t2">{fmtQty(pv.tons)} {t("ton")} · {fmtQty(pv.units)} {pv.unit}</div></td>
+                    <td className="py-2.5 pe-3 text-[12.5px]">{pvPayText(pv.pay)}</td>
+                    <td className="py-2.5 pe-3"><div className="ct-h">{pv.madeBy ? pv.madeBy.name : "—"}</div><div className="text-[11.5px] ct-t3">{pv.madeBy && pv.madeBy.emp ? `${pv.madeBy.emp} · ` : ""}{fmtDateTime(pv.createdAt)}</div></td>
+                    <td className="py-2.5 pe-3"><PvSignChips pv={pv} /></td>
+                    {see && <td className="py-2.5 pe-3 text-end font-black ct-h tabular-nums" data-pv-amount="1">{pv.status === "Active" ? fmtMoney(pv.total) : "—"}{pv.status === "Active" && <div className="text-[11px] ct-t3 font-semibold">{prNum(pv.rate)} / {t("ton")}</div>}</td>}
+                    <td className="py-2.5 pe-3"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${stTone}`} data-pv-status="1">{t(stTxt)}</span>{pv.rejected && <div className="text-[11.5px] text-rose-500 mt-0.5">{pv.rejected.by.name}: {pv.rejected.reason}</div>}</td>
+                    <td className="py-2.5 pe-3 text-[12px]">{pv.status === "Cancelled" ? "—" : g ? <span className="text-emerald-600 font-bold">✓ {g.number}</span> : <span className="text-amber-600">{t("On the way")}</span>}</td>
+                    <td className="py-2.5 text-end whitespace-nowrap">
+                      <span className="inline-flex gap-1.5">
+                        {can && <Btn small onClick={() => sign(pv)} disabled={busy === pv.id}>✍ {t(PV_STEPS.find((s) => s.id === pvNext(pv)).who === "Admin" ? "Approve" : "Sign")}</Btn>}
+                        {can && <Btn small variant="ghost" onClick={() => reject(pv)}>{t("Reject")}</Btn>}
+                        <Btn small variant="ghost" onClick={() => setModal({ kind: "print", pv })}>🖨</Btn>
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
+      {modal && modal.kind === "new" && <PurchaseVoucherModal fin={fin} currentUser={currentUser} products={products} onClose={() => setModal(null)} />}
+      {modal && modal.kind === "print" && <PvPrintDialog pv={(fin.purchases || []).find((x) => x.id === modal.pv.id) || modal.pv} company={settings} onClose={() => setModal(null)} />}
+    </div>
+  );
+}
+
+/* ---------------- Rent (truck) vouchers · transporters · goods received ---------------- */
+function TransporterModal({ initial, onClose, onSaved }) {
+  const [f, setF] = useState(initial || { name: "", contact: "", phone: "", city: "" });
+  async function save() {
+    if (!String(f.name).trim()) { alert(t("Enter the transporter name.")); return; }
+    const id = f.id || uid("trn");
+    await finMutate("transporters", (l) => (f.id ? l.map((x) => (x.id === f.id ? { ...x, ...f } : x)) : [...l, { ...f, id, name: String(f.name).trim(), createdAt: new Date().toISOString() }]), true);
+    if (onSaved) onSaved(id);
+    onClose();
+  }
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  return (
+    <Modal title={f.id ? "Edit Transporter" : "New Transporter"} onClose={onClose}>
+      <Field label="Transporter name *"><input className={inputCls} value={f.name} onChange={set("name")} data-trn-name="1" /></Field>
+      <div className="grid grid-cols-2 gap-x-4">
+        <Field label="Contact person"><input className={inputCls} value={f.contact} onChange={set("contact")} /></Field>
+        <Field label="Phone"><input className={inputCls} value={f.phone} onChange={set("phone")} /></Field>
+      </div>
+      <Field label="City"><input className={inputCls} value={f.city} onChange={set("city")} /></Field>
+      <div className="flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn onClick={save}>✓ {t("Save")}</Btn></div>
+    </Modal>
+  );
+}
+
+function RentVoucherModal({ fin, currentUser, products, onClose }) {
+  const open = (fin.purchases || []).filter((x) => x.pv && x.status !== "Cancelled" && !pvGoods(fin, x)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const [pid, setPid] = useState((open[0] || {}).id || "");
+  const [f, setF] = useState({ transporterId: (fin.transporters[0] || {}).id || "", truckNo: "", driverName: "", driverMobile: "", biltyNo: "", arrivedAt: pvLocalNow(), counted: "", damaged: "0", note: "" });
+  const [ok, setOk] = useState(false);
+  const [pay, setPay] = useState({ method: "Cash", bank: "", ref: "", chequeNo: "", chequeDate: "", payTo: "" });
+  const [newTrn, setNewTrn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pv = open.find((x) => x.id === pid);
+  const p = pv && (products || []).find((q) => q.id === pv.productId);
+  const x = prRates(p || {});
+  const see = pvCanSeeCost(currentUser);
+  const short = pv && f.counted !== "" ? Math.max(0, pv.units - (Number(f.counted) || 0)) : 0;
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const tr = fin.transporters.find((y) => y.id === f.transporterId);
+  async function save() {
+    if (!pv) { alert(t("Choose the purchase voucher this truck brought.")); return; }
+    if (!tr) { alert(t("Choose the transporter.")); return; }
+    if (!String(f.truckNo).trim() || !String(f.driverName).trim()) { alert(t("Enter truck no and driver name.")); return; }
+    if (f.counted === "" || Number(f.counted) < 0) { alert(t("Enter the number of bags counted.")); return; }
+    if (!ok) { alert(t("Tick “All goods received and OK” after checking the goods.")); return; }
+    const e = pvPayErr(pay); if (e) { alert(t(e)); return; }
+    setBusy(true);
+    try {
+      await finMutate("rents", (l) => [...l, {
+        id: uid("rv"), number: pvNextNumber(l, todayISO(), "RV"), date: todayISO(), purchaseId: pv.id, purchaseNumber: pv.number,
+        productId: pv.productId, productName: pv.productName, unit: pv.unit, supplierName: pv.supplierName, tons: pv.tons, unitsOnSlip: pv.units,
+        transporterId: tr.id, transporterName: tr.name, truckNo: String(f.truckNo).trim().toUpperCase(), driverName: String(f.driverName).trim(), driverMobile: String(f.driverMobile).trim(),
+        biltyNo: String(f.biltyNo).trim(), arrivedAt: f.arrivedAt, counted: Number(f.counted) || 0, short, damaged: Number(f.damaged) || 0, goodsOk: true,
+        pay: { ...pay, payTo: pay.payTo || tr.name }, note: String(f.note).trim(), madeBy: pvMaker(currentUser), createdAt: new Date().toISOString(), status: "Waiting",
+      }]);
+      onClose();
+    } finally { setBusy(false); }
+  }
+  return (
+    <Modal title="New Rent Voucher" onClose={onClose} wide>
+      <div className="text-[11px] font-bold tracking-[.14em] ct-t3 uppercase mb-2">1 · {t("Which purchase voucher is this truck for?")}</div>
+      {open.length === 0 && <div className="text-[13px] text-amber-600 mb-3">{t("No purchase voucher is waiting for a truck.")}</div>}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mb-3">
+        {open.slice(0, 9).map((y) => (
+          <button key={y.id} type="button" onClick={() => setPid(y.id)} data-rv-pick={y.number} className="text-start rounded-xl px-3 py-2.5 border"
+            style={pid === y.id ? { borderColor: "#1d4ed8", background: "rgba(29,78,216,.08)" } : { borderColor: "rgba(148,163,184,.5)" }}>
+            <b className="ct-h text-[13.5px]">{y.number} · {fmtDate(y.date)}</b>
+            <div className="text-[12px] ct-t2">{y.productName} · {fmtQty(y.tons)} {t("ton")} · {fmtQty(y.units)} {y.unit}</div>
+            <div className="text-[11.5px] ct-t3">{y.supplierName}</div>
+          </button>
+        ))}
+      </div>
+      <div className="text-[11px] font-bold tracking-[.14em] ct-t3 uppercase mb-2">2 · {t("Truck & driver")}</div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
+        <Field label="Transporter *">
+          <div className="flex gap-2">
+            <select className={inputCls} value={f.transporterId} onChange={set("transporterId")} data-rv-trn="1">
+              <option value="">{t("— choose —")}</option>
+              {fin.transporters.map((y) => <option key={y.id} value={y.id}>{y.name}</option>)}
+            </select>
+            <Btn variant="ghost" onClick={() => setNewTrn(true)}>+ {t("New")}</Btn>
+          </div>
+        </Field>
+        <Field label="Truck no *"><input className={inputCls} value={f.truckNo} onChange={set("truckNo")} data-rv-truck="1" /></Field>
+        <Field label="Driver name *"><input className={inputCls} value={f.driverName} onChange={set("driverName")} data-rv-driver="1" /></Field>
+        <Field label="Driver mobile"><input className={inputCls} value={f.driverMobile} onChange={set("driverMobile")} data-rv-mobile="1" /></Field>
+        <Field label="Bilty no"><input className={inputCls} value={f.biltyNo} onChange={set("biltyNo")} data-rv-bilty="1" /></Field>
+        <Field label="Arrived"><input type="datetime-local" className={inputCls} value={f.arrivedAt} onChange={set("arrivedAt")} /></Field>
+      </div>
+      <div className="text-[11px] font-bold tracking-[.14em] ct-t3 uppercase mb-2">3 · {t("Check the goods")}</div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-x-4 items-end">
+        <Field label={`${pv ? pv.unit : "Bags"} ${t("on voucher")}`}><div className={`${inputCls} !bg-slate-50`}>{pv ? fmtQty(pv.units) : "—"}</div></Field>
+        <Field label={`${pv ? pv.unit : "Bags"} ${t("counted")} *`}><input type="number" className={inputCls} value={f.counted} onChange={set("counted")} data-rv-counted="1" /></Field>
+        <Field label="Damaged"><input type="number" className={inputCls} value={f.damaged} onChange={set("damaged")} /></Field>
+        <Field label="Short"><div className={`${inputCls} !bg-slate-50 ${short ? "!text-rose-600 font-bold" : ""}`} data-rv-short="1">{fmtQty(short)}</div></Field>
+      </div>
+      <label className="flex items-center gap-2 font-bold text-[14px] mb-3 cursor-pointer"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} data-rv-ok="1" style={{ width: 18, height: 18 }} /> {t("All goods received and OK")}</label>
+      <div className="rounded-xl px-3 py-2 mb-3 text-[12.5px] ct-t2" style={{ border: "1px dashed rgba(148,163,184,.7)" }}>
+        🔒 {see && pv && x.has ? <>{t("Estimated rent (approved rate)")}: <b className="ct-h">{fmtMoney(pv.tons * x.rent)}</b> · {prNum(x.rent)} / {t("ton")}</> : t("Rent amount is filled from the approved rent rate by Admin — not shown here.")}
+      </div>
+      <div className="text-[11px] font-bold tracking-[.14em] ct-t3 uppercase mb-2">4 · {t("Rent payment")}</div>
+      <PvMethodPick list={RV_METHODS} value={pay.method} onChange={(m) => setPay({ ...pay, method: m })} />
+      <PvPayFields pay={pay} setPay={setPay} payeeDefault={tr ? tr.name : ""} />
+      <Field label="Note"><input className={inputCls} value={f.note} onChange={set("note")} /></Field>
+      <div className="text-[12px] ct-t3 mb-3">{t("Made by")} <b className="ct-h">{finActor(currentUser).name}</b>{pv ? ` · ${t("ref")} ${pv.number}` : ""}</div>
+      <div className="flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={busy}>✓ {t("Make rent voucher")}</Btn></div>
+      {newTrn && <TransporterModal onClose={() => setNewTrn(false)} onSaved={(id) => setF((y) => ({ ...y, transporterId: id }))} />}
+    </Modal>
+  );
+}
+
+function rvCanApprove(user, rv) {
+  if (!user || rv.status !== "Waiting") return "";
+  if (user.role === "admin") return "ok";
+  if (!hrAllow(user, "rent.approve")) return "";
+  if (rv.madeBy && rv.madeBy.key === finUserKey(user)) return "The maker cannot approve their own voucher.";
+  return "ok";
+}
+async function rvApprove(rv, user, products) {
+  const p = (products || []).find((q) => q.id === rv.productId);
+  const x = prRates(p || {});
+  if (!p || !x.has) return "Set the approved rates for this product in Product Rates first.";
+  const actor = finActor(user), rate = x.rent, amount = roundMoney(rv.tons * rate);
+  let vId = "";
+  if (amount > 0) {
+    await finMutate("vouchers", (l) => {
+      const v = pvMakePayVoucher(l, { payee: rv.transporterName, ref: rv.purchaseId, amount, pay: rv.pay,
+        particulars: `Truck rent ${rv.number} · ${rv.truckNo} · ${rv.driverName} · ${rv.productName} ${fmtQty(rv.tons)} ton · against ${rv.purchaseNumber}${rv.biltyNo ? ` · bilty ${rv.biltyNo}` : ""}`, note: `Made by ${rv.madeBy ? rv.madeBy.name : ""}` }, actor);
+      vId = v.id; return [...l, { ...v, rentRef: rv.id }];
+    });
+  }
+  let ok = false;
+  await finMutate("rents", (l) => l.map((y) => {
+    if (y.id !== rv.id || y.status !== "Waiting") return y;
+    ok = true; return { ...y, status: "Approved", rate, amount, voucherId: vId, approved: { by: actor, at: new Date().toISOString() } };
+  }));
+  if (!ok && vId) await finMutate("vouchers", (l) => l.filter((v) => v.id !== vId));
+  return ok ? "" : "This voucher was already updated by someone else.";
+}
+function rvState(fin, rv) {
+  if (rv.status === "Rejected") return ["Rejected", "bg-rose-400/15 text-rose-500"];
+  if (rv.status === "Waiting") return ["Waiting · Admin", "bg-amber-400/20 text-amber-600"];
+  const v = (fin.vouchers || []).find((x) => x.id === rv.voucherId);
+  return hrSalPayInfo(v).key === "paid" ? ["Paid", "bg-emerald-400/15 text-emerald-600"] : ["Approved · ready to pay", "bg-sky-400/15 text-sky-600"];
+}
+
+function RentHalfDoc({ rv, company, grn, fin }) {
+  const N = "#0F1B3D", A = grn ? "#047857" : "#B45309", soft = grn ? "#ECFDF5" : "#FFF7ED", line = "#D6DCE5", mute = "#64748B";
+  const showAmt = !grn && rv.status === "Approved" && Number(rv.amount) > 0;
+  const box = { border: `1px solid ${line}`, borderRadius: "2mm", padding: "1.8mm 3mm" };
+  const cap = (en, ur) => <div style={{ display: "flex", justifyContent: "space-between", fontSize: "7.5px", fontWeight: 800, color: mute, letterSpacing: ".12em", marginBottom: ".6mm" }}><span>{en}</span><span style={{ ...HR_UR, fontSize: "8.5px" }}>{ur}</span></div>;
+  const kv = (k, v) => <div style={{ display: "flex", justifyContent: "space-between", gap: "2mm", fontSize: "9.2px", padding: ".5mm 0" }}><span style={{ color: "#475569" }}>{k}</span><b style={{ textAlign: "right" }}>{v || "—"}</b></div>;
+  const q = (k, v, hi) => <div style={{ padding: "1.6mm 2.4mm", borderLeft: `1px solid ${line}`, background: hi ? soft : "#fff" }}><div style={{ fontSize: "7px", fontWeight: 800, color: hi ? A : mute, letterSpacing: ".1em" }}>{k}</div><b style={{ fontSize: "13px", color: hi ? A : "#0F172A" }}>{v}</b></div>;
+  const sg = (n, label, c, extra, green) => (
+    <div style={{ border: c || green ? "1px solid #6EE7B7" : "1px solid #C3CAD6", background: c || green ? "#F0FDF4" : "#fff", borderRadius: "1.8mm", height: "16mm", padding: "1.2mm 1.8mm", display: "flex", flexDirection: "column", fontSize: "6.8px", fontWeight: 800, color: green ? "#047857" : "#334155", letterSpacing: ".05em" }}>
+      <div>{n} · {label}</div>
+      {c ? <div style={{ fontWeight: 700, color: "#047857", fontSize: "7.5px", marginTop: "1mm", letterSpacing: 0 }}>✓ {c.by.name} · {fmtDate(String(c.at).slice(0, 10))}</div> : extra ? <div style={{ fontWeight: 600, color: "#475569", marginTop: "1mm", letterSpacing: 0 }}>{extra}</div> : null}
+      <div style={{ marginTop: "auto", borderTop: "1px solid #475569", paddingTop: ".6mm", display: "flex", justifyContent: "space-between", fontWeight: 600, letterSpacing: 0, color: mute }}><span>{green ? "Sign / Thumb" : "Sign"}</span><span>{green ? "" : "__/__"}</span></div>
+    </div>
+  );
+  const no = grn ? rv.number.replace(/^RV-/, "GRN-") : rv.number;
+  const tr = (fin.transporters || []).find((y) => y.id === rv.transporterId) || {};
+  return (
+    <div style={{ width: "210mm", height: "145mm", padding: "4.5mm 7mm 0", boxSizing: "border-box", position: "relative", display: "flex", flexDirection: "column", overflow: "hidden", background: "#fff", color: "#0F172A", fontFamily: "Inter, Arial, sans-serif", fontSize: "10px", lineHeight: 1.35, breakInside: "avoid" }}>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: "1.4mm", background: `linear-gradient(90deg,${N},${A})` }} />
+      <div style={{ display: "flex", alignItems: "center", gap: "3mm", marginTop: "1mm", flexShrink: 0 }}>
+        <div style={{ width: "11mm", height: "11mm", background: N, color: "#F2C14E", borderRadius: "2mm", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: "13px" }}>{uiInitials(company.companyName)}</div>
+        <div><div style={{ fontSize: "16px", fontWeight: 800, textTransform: "uppercase", lineHeight: 1.1 }}>{company.companyName}</div><div style={{ fontSize: "7.5px", fontWeight: 700, letterSpacing: ".12em", color: A }}>CONSTRUCTION MATERIALS SUPPLIER</div></div>
+        <div style={{ marginLeft: "auto", textAlign: "right", fontSize: "8.5px", color: "#475569", lineHeight: 1.5 }}>{company.companyAddress}{company.companyAddress && <br />}{company.companyPhone ? `Ph: ${company.companyPhone}` : ""}</div>
+      </div>
+      <div style={{ marginTop: "2.6mm", background: N, color: "#fff", borderRadius: "2.5mm", padding: "2.2mm 4mm", display: "flex", alignItems: "center", flexShrink: 0 }}>
+        <div>
+          <div style={{ fontSize: "8px", fontWeight: 700, color: "#F2C14E", letterSpacing: ".16em", display: "flex", gap: "2.5mm", alignItems: "center" }}>{grn ? "GOODS RECEIVED SLIP" : "RENT / FREIGHT PAYMENT VOUCHER"} <span style={{ ...HR_UR, fontSize: "10.5px" }}>{grn ? "مال وصولی پرچی" : "کرایہ ادائیگی واؤچر"}</span></div>
+          <div style={{ fontSize: "15px", fontWeight: 800 }}>{grn ? rv.productName : rv.transporterName} · <span style={{ color: grn ? "#6EE7B7" : "#FBBF77" }}>Truck {rv.truckNo} · {grn ? `${fmtQty(rv.unitsOnSlip)} ${String(rv.unit || "").toLowerCase()}` : `${fmtQty(rv.tons)} ton`}</span></div>
+        </div>
+        <b style={{ marginLeft: "auto", background: "#fff", color: "#0F172A", borderRadius: "1.6mm", padding: "1.2mm 3mm", fontSize: "13px" }}>{no}</b>
+        <span style={{ marginLeft: "2.4mm", background: grn ? "#D1FAE5" : "#FFEDD5", color: grn ? "#065F46" : "#9A3412", borderRadius: "1.4mm", padding: "1.2mm 2.4mm", fontSize: "8px", fontWeight: 800, letterSpacing: ".1em" }}>{grn ? "STORE COPY · NO AMOUNTS" : "RENT"}</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: grn ? "1fr 1fr" : "1fr 1fr .85fr", gap: "2.4mm", marginTop: "2.2mm", flexShrink: 0 }}>
+        {!grn && <div style={box}>{cap("TRANSPORTER", "ٹرانسپورٹر")}{kv("Name", rv.transporterName)}{kv("Contact", [tr.contact, tr.phone].filter(Boolean).join(" · "))}{kv("Payment", pvPayText(rv.pay))}</div>}
+        <div style={box}>{cap("TRUCK & DRIVER", "ٹرک اور ڈرائیور")}{kv("Truck no", rv.truckNo)}{kv("Driver", rv.driverName)}{kv("Driver mobile", rv.driverMobile)}{grn ? kv("Transporter", rv.transporterName) : null}</div>
+        <div style={box}>{cap("LOAD", "مال")}{grn ? kv("From", rv.supplierName) : null}{kv("Against", rv.purchaseNumber)}{kv("Bilty no", rv.biltyNo)}{kv("Arrived", rv.arrivedAt ? fmtDateTime(rv.arrivedAt) : "")}</div>
+      </div>
+      <div style={{ marginTop: "2.2mm", display: "grid", gridTemplateColumns: "1.3fr 1fr 1fr 1fr 1fr", border: `1.3px solid ${grn ? A : line}`, borderRadius: "2mm", overflow: "hidden", flexShrink: 0 }}>
+        <div style={{ padding: "1.6mm 2.4mm" }}><div style={{ fontSize: "7px", fontWeight: 800, color: mute, letterSpacing: ".1em" }}>PRODUCT</div><b style={{ fontSize: "12.5px" }}>{rv.productName}</b></div>
+        {q("TONS", fmtQty(rv.tons))}{q(`${String(rv.unit || "UNITS").toUpperCase()} EXPECTED`, fmtQty(rv.unitsOnSlip))}{q(`${String(rv.unit || "UNITS").toUpperCase()} COUNTED`, fmtQty(rv.counted), true)}{grn ? q("SHORT / DAMAGED", `${fmtQty(rv.short)} / ${fmtQty(rv.damaged)}`) : q("RENT / TON", showAmt ? prNum(rv.rate) : "After approval")}
+      </div>
+      {!grn && (
+        <div style={{ marginTop: "2.2mm", display: "grid", gridTemplateColumns: "1fr auto", border: `1.3px solid ${A}`, borderRadius: "2.5mm", overflow: "hidden", flexShrink: 0 }}>
+          <div style={{ background: soft, padding: "2mm 4mm" }}><div style={{ fontSize: "7.5px", fontWeight: 800, color: A, letterSpacing: ".12em" }}>RENT PAID TO TRANSPORTER</div><div style={{ fontSize: "8.5px", fontWeight: 700, marginTop: ".6mm" }}>{showAmt ? finAmountInWords(rv.amount).toUpperCase() : "Filled from the approved rent rate after Admin approval"}</div></div>
+          <div style={{ background: A, color: "#fff", fontSize: "20px", fontWeight: 800, padding: "0 5mm", display: "flex", alignItems: "center" }}>{showAmt ? fmtMoney(rv.amount) : "—"}</div>
+        </div>
+      )}
+      <div style={{ display: "flex", gap: "6mm", fontSize: "8.8px", marginTop: "2mm", color: "#334155", flexShrink: 0 }}>
+        <span>{rv.goodsOk ? "☑" : "☐"} All goods received and OK</span><span>Short: <b>{fmtQty(rv.short)}</b></span><span>Damaged: <b>{fmtQty(rv.damaged)}</b></span>
+      </div>
+      <div style={{ ...box, marginTop: "2mm", flexGrow: 1 }}>{cap("REMARKS", "تفصیل")}<div style={{ fontSize: "9.5px" }}>{rv.note}</div></div>
+      <div style={{ display: "grid", gridTemplateColumns: grn ? "repeat(4,1fr)" : "repeat(5,1fr)", gap: "2mm", margin: "2mm 0", flexShrink: 0 }}>
+        {grn
+          ? <>{sg(1, "STORE KEEPER · COUNTED", rv.madeBy ? { by: rv.madeBy, at: rv.createdAt } : null)}{sg(2, "SUPERVISOR CHECKED", null)}{sg(3, "DRIVER", null, "CNIC ____________", true)}{sg(4, "ENTERED IN ERP", rv.madeBy ? { by: rv.madeBy, at: rv.createdAt } : null)}</>
+          : <>{sg(1, "STORE · GOODS RECEIVED", rv.madeBy ? { by: rv.madeBy, at: rv.createdAt } : null)}{sg(2, "ACCOUNTS CHECKED", null)}{sg(3, "ADMIN APPROVED", rv.approved || null)}{sg(4, "CASHIER · PAID", null)}{sg(5, "DRIVER RECEIVED", null, "CNIC ____________", true)}</>}
+      </div>
+      <div style={{ margin: "0 -7mm", background: N, color: "#CBD5E1", fontSize: "7.5px", padding: "1.4mm 7mm", display: "flex", justifyContent: "space-between", flexShrink: 0 }}>
+        <span>{grn ? "Stock in after entry · rent voucher is made by Accounts from this slip" : `Rent for ${rv.productName} · ${fmtQty(rv.counted)} ${String(rv.unit || "").toLowerCase()} · against ${rv.purchaseNumber}`}</span><b style={{ color: "#fff" }}>{no}</b>
+      </div>
+    </div>
+  );
+}
+function RvPrintDialog({ rv, grn, company, fin, onClose }) {
+  const no = grn ? rv.number.replace(/^RV-/, "GRN-") : rv.number;
+  return (
+    <PrintDialog kind={grn ? "grn1" : "rv1"} title={grn ? "Print Goods Received Slip" : "Print Rent Voucher"} subtitle={`${no} · ${rv.truckNo}`} includeDefs={[]}
+      sizeOrder={["half"]} defaultSize="half" copyLabels={[[1, "1 Copy"], [2, "2 Copies"]]} fileName={`${grn ? "Goods Received" : "Rent Voucher"} ${no}`} onClose={onClose}
+      renderDoc={(p) => <div style={{ width: "210mm", background: "#fff" }}>{Array.from({ length: p.copies || 1 }).map((_, i) => <div key={i} style={i ? { breakBefore: "page", pageBreakBefore: "always" } : undefined}><RentHalfDoc rv={rv} grn={grn} company={company} fin={fin} /></div>)}</div>} />
+  );
+}
+
+function RentVouchersPage({ currentUser, products, settings }) {
+  useLanguage();
+  const fin = useFin();
+  const [tab, setTab] = useState("rv");
+  const [modal, setModal] = useState(null);
+  const [busy, setBusy] = useState("");
+  if (!fin.loaded) return <HrLoading />;
+  const see = pvCanSeeCost(currentUser);
+  const list = [...(fin.rents || [])].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const waitTruck = (fin.purchases || []).filter((x) => x.pv && x.status !== "Cancelled" && !pvGoods(fin, x)).length;
+  async function approve(rv) {
+    const why = rvCanApprove(currentUser, rv);
+    if (why !== "ok") { alert(t(why || "Only Admin can approve rent vouchers.")); return; }
+    if (!confirm(`${t("Approve")} ${rv.number}?`)) return;
+    setBusy(rv.id);
+    try { const e = await rvApprove(rv, currentUser, products); if (e) alert(t(e)); } finally { setBusy(""); }
+  }
+  async function reject(rv) {
+    if (rvCanApprove(currentUser, rv) !== "ok") return;
+    const reason = (prompt(t("Reason for rejecting?")) || "").trim();
+    if (!reason) return;
+    await finMutate("rents", (l) => l.map((x) => (x.id === rv.id && x.status === "Waiting" ? { ...x, status: "Rejected", rejected: { by: finActor(currentUser), at: new Date().toISOString(), reason } } : x)));
+  }
+  const tstats = (id) => {
+    const r = list.filter((x) => x.transporterId === id && x.status !== "Rejected");
+    return { trips: r.length, tons: r.reduce((a, x) => a + (Number(x.tons) || 0), 0), rent: r.filter((x) => x.status === "Approved").reduce((a, x) => a + (Number(x.amount) || 0), 0), last: r.length ? r.map((x) => x.date).sort().slice(-1)[0] : "", trucks: [...new Set(r.map((x) => x.truckNo))].join(", ") };
+  };
+  return (
+    <div>
+      <FinPageHead title="Rent Vouchers" sub={t("Truck arrives → pick the purchase voucher → check the goods → rent voucher")} right={
+        <span className="inline-flex gap-2">
+          <span className="inline-flex rounded-xl overflow-hidden border border-slate-300 text-[13px] font-bold">
+            {[["rv", "Rent vouchers"], ["trn", "Transporters"]].map(([k, l]) => <button key={k} type="button" className="px-3 py-2" style={tab === k ? { background: "#0F1B3D", color: "#fff" } : undefined} onClick={() => setTab(k)}>{t(l)}</button>)}
+          </span>
+          {tab === "rv" ? <Btn onClick={() => setModal({ kind: "new" })}>+ {t("New Rent Voucher")}</Btn> : <Btn onClick={() => setModal({ kind: "trn" })}>+ {t("New Transporter")}</Btn>}
+        </span>} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <FinKpi label="Trucks expected" value={waitTruck} sub={t("purchase vouchers without a truck")} />
+        <FinKpi label="Waiting approval" value={list.filter((x) => x.status === "Waiting").length} tone="text-amber-500" />
+        <FinKpi label="Short / damaged (this month)" value={fmtQty(list.filter((x) => x.status !== "Rejected" && String(x.date).slice(0, 7) === todayISO().slice(0, 7)).reduce((a, x) => a + (Number(x.short) || 0) + (Number(x.damaged) || 0), 0))} tone="text-rose-500" />
+        <FinKpi label="Transporters" value={fin.transporters.length} />
+      </div>
+      {tab === "rv" && (
+        <section className="ct-card p-3 sm:p-4 overflow-x-auto">
+          {list.length === 0 && <FinEmpty text={t("No rent vouchers yet.")} />}
+          {list.length > 0 && (
+            <table className="w-full text-[13px] min-w-[1180px]">
+              <thead><tr className="ct-t3 text-[11px] uppercase">{["Voucher", "Against", "Truck · driver", "Goods", "Payment", "Made by", ...(see ? ["Rent"] : []), "Status", ""].map((h, i) => <th key={i} className={`py-2 pe-3 font-bold ${h === "Rent" ? "text-end" : "text-start"}`}>{t(h)}</th>)}</tr></thead>
+              <tbody>
+                {list.map((rv) => {
+                  const [stTxt, stTone] = rvState(fin, rv);
+                  const can = rvCanApprove(currentUser, rv) === "ok";
+                  return (
+                    <tr key={rv.id} className="border-t border-slate-200/60 align-top" data-rv-row={rv.number}>
+                      <td className="py-2.5 pe-3"><b className="ct-h">{rv.number}</b><div className="text-[11.5px] ct-t3">{fmtDate(rv.date)}</div></td>
+                      <td className="py-2.5 pe-3"><div className="ct-h font-semibold">{rv.purchaseNumber}</div><div className="text-[12px] ct-t2">{rv.productName} · {fmtQty(rv.tons)} {t("ton")}</div></td>
+                      <td className="py-2.5 pe-3"><div className="ct-h font-semibold">{rv.transporterName} · {rv.truckNo}</div><div className="text-[12px] ct-t2">{rv.driverName}{rv.driverMobile ? ` · ${rv.driverMobile}` : ""}{rv.biltyNo ? ` · ${t("bilty")} ${rv.biltyNo}` : ""}</div></td>
+                      <td className="py-2.5 pe-3 text-[12.5px]"><div>{fmtQty(rv.counted)} / {fmtQty(rv.unitsOnSlip)} {rv.unit}</div>{(rv.short > 0 || rv.damaged > 0) ? <div className="text-rose-500 font-bold">{t("Short")} {fmtQty(rv.short)} · {t("Damaged")} {fmtQty(rv.damaged)}</div> : <div className="text-emerald-600 font-bold">✓ {t("All OK")}</div>}</td>
+                      <td className="py-2.5 pe-3 text-[12.5px]">{pvPayText(rv.pay)}</td>
+                      <td className="py-2.5 pe-3"><div className="ct-h">{rv.madeBy ? rv.madeBy.name : "—"}</div><div className="text-[11.5px] ct-t3">{fmtDateTime(rv.createdAt)}</div></td>
+                      {see && <td className="py-2.5 pe-3 text-end font-black ct-h tabular-nums" data-rv-amount="1">{rv.status === "Approved" ? fmtMoney(rv.amount) : "—"}{rv.status === "Approved" && <div className="text-[11px] ct-t3 font-semibold">{prNum(rv.rate)} / {t("ton")}</div>}</td>}
+                      <td className="py-2.5 pe-3"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${stTone}`} data-rv-status="1">{t(stTxt)}</span>{rv.approved && <div className="text-[11.5px] ct-t3 mt-0.5">{rv.approved.by.name}</div>}{rv.rejected && <div className="text-[11.5px] text-rose-500 mt-0.5">{rv.rejected.by.name}: {rv.rejected.reason}</div>}</td>
+                      <td className="py-2.5 text-end whitespace-nowrap">
+                        <span className="inline-flex gap-1.5">
+                          {can && <Btn small onClick={() => approve(rv)} disabled={busy === rv.id}>✓ {t("Approve")}</Btn>}
+                          {can && <Btn small variant="ghost" onClick={() => reject(rv)}>{t("Reject")}</Btn>}
+                          <Btn small variant="ghost" onClick={() => setModal({ kind: "print", rv, grn: false })}>🖨 {t("Voucher")}</Btn>
+                          <Btn small variant="ghost" onClick={() => setModal({ kind: "print", rv, grn: true })}>🖨 GRN</Btn>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+      {tab === "trn" && (
+        <section className="ct-card p-3 sm:p-4 overflow-x-auto">
+          {fin.transporters.length === 0 && <FinEmpty text={t("No transporters yet.")} />}
+          {fin.transporters.length > 0 && (
+            <table className="w-full text-[13px] min-w-[900px]">
+              <thead><tr className="ct-t3 text-[11px] uppercase">{["Transporter", "Contact", "City", "Trucks used", "Trips", "Tons carried", ...(see ? ["Rent approved"] : []), "Last trip", ""].map((h, i) => <th key={i} className="py-2 pe-3 font-bold text-start">{t(h)}</th>)}</tr></thead>
+              <tbody>
+                {fin.transporters.map((tr) => {
+                  const s = tstats(tr.id);
+                  return (
+                    <tr key={tr.id} className="border-t border-slate-200/60" data-trn-row={tr.name}>
+                      <td className="py-2.5 pe-3 font-bold ct-h">{tr.name}</td>
+                      <td className="py-2.5 pe-3">{[tr.contact, tr.phone].filter(Boolean).join(" · ") || "—"}</td>
+                      <td className="py-2.5 pe-3">{tr.city || "—"}</td>
+                      <td className="py-2.5 pe-3 text-[12.5px]">{s.trucks || "—"}</td>
+                      <td className="py-2.5 pe-3 tabular-nums">{s.trips}</td>
+                      <td className="py-2.5 pe-3 tabular-nums">{fmtQty(s.tons)}</td>
+                      {see && <td className="py-2.5 pe-3 tabular-nums font-bold ct-h">{fmtMoney(s.rent)}</td>}
+                      <td className="py-2.5 pe-3">{s.last ? fmtDate(s.last) : "—"}</td>
+                      <td className="py-2.5 text-end"><Btn small variant="ghost" onClick={() => setModal({ kind: "trn", tr })}>{t("Edit")}</Btn></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+      {modal && modal.kind === "new" && <RentVoucherModal fin={fin} currentUser={currentUser} products={products} onClose={() => setModal(null)} />}
+      {modal && modal.kind === "trn" && <TransporterModal initial={modal.tr} onClose={() => setModal(null)} />}
+      {modal && modal.kind === "print" && <RvPrintDialog rv={(fin.rents || []).find((x) => x.id === modal.rv.id) || modal.rv} grn={modal.grn} company={settings} fin={fin} onClose={() => setModal(null)} />}
     </div>
   );
 }
