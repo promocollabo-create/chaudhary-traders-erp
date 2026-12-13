@@ -1208,6 +1208,7 @@ const NAV_GROUPS = [
     { id: "customers", label: "Customers", icon: "users" },
     { id: "ledger", label: "Ledger", icon: "book" },
     { id: "payments", label: "Payments", icon: "wallet" },
+    { id: "srBooks", label: "SR Slip Books", icon: "note" },
     { id: "promises", label: "Promise To Pay", icon: "clock" },
     { id: "creditControl", label: "Credit Control", icon: "shield" },
     { id: "outstandingTransfer", label: "Outstanding Transfer", icon: "transfer" },
@@ -1222,6 +1223,9 @@ const NAV_GROUPS = [
     { id: "cashbook", label: "Cash Book", icon: "cash" },
     { id: "accounts", label: "Accounts", icon: "calc" },
     { id: "bankRecon", label: "Bank Reconciliation", icon: "cash" },
+  ]},
+  { title: "Paint House", items: [
+    { id: "paintStock", label: "Paint Stock", icon: "box" },
   ]},
   { title: "Business", items: [
     { id: "commission", label: "Commission", icon: "percent" },
@@ -1241,6 +1245,7 @@ const NAV_GROUPS = [
     { id: "salarySheet", label: "Salary Sheet", icon: "wallet" },
     { id: "salaryApprovals", label: "Salary Approvals", icon: "check" },
     { id: "collTargets", label: "Collection Targets", icon: "chart" },
+    { id: "posts", label: "Posts & Cover", icon: "shield" },
   ] },
   { title: "Tools", items: [
     { id: "reports", label: "Reports", icon: "chart" },
@@ -9942,6 +9947,11 @@ function App() {
     logAudit("Invoice Cancelled", inv.number, "");
   }
 
+  function patchPayments(ids, patch) {
+    const set = new Set(ids);
+    persist.payments(payments.map((p) => (set.has(p.id) ? { ...p, ...patch } : p)));
+    logAudit("Recovery Cash Received", `${ids.length} slip(s)`, "");
+  }
   function savePayment(p) {
     persist.payments([...payments, p]);
     if (p.promiseId) {
@@ -10683,6 +10693,13 @@ function App() {
     const meKey = finUserKey(currentUser);
     const crMine = finLive.creditRequests.filter((r) => r.createdBy && r.createdBy.key === meKey && r.decision && String(r.decision.at).slice(0, 10) >= finAddDays(today, -2) && r.status !== "Used");
     const crUnsent = hrPageAllowed(currentUser, "creditControl") ? Object.entries(finLive.creditState).filter(([cid]) => !brScopeNow || brCustBranch[cid] === brScopeNow).reduce((n, [, s]) => n + ((s && s.warnings) || []).filter((w) => !w.waAt).length, 0) : 0;
+    let psN = [];
+    if (currentUser && currentUser.role === "admin" && finLive.loaded) {
+      try {
+        const pa = psAlerts(finLive, branches);
+        psN = [...pa.posts.filter((x) => x.tone === "bad"), ...(pa.stuck.length ? [{ id: "stuck", tone: "bad", title: `${pa.stuck.length} ${t("items stuck over 24 hours")}`, sub: t("Posts & Cover") }] : [])];
+      } catch (e) { console.error(e); }
+    }
     return {
       count: mine.length,
       dueCount: due.length,
@@ -10691,7 +10708,9 @@ function App() {
       portalCount: portalPend.length + portalMsg.length,
       deliveryCount: delToday.length,
       bkCount: bkReq.length,
+      psCount: psN.length,
       list: [
+        ...psN.map((x) => ({ id: "ps" + x.id, icon: "shield", tone: x.tone === "bad" ? "text-rose-400" : "text-amber-400", page: "posts", title: x.title, sub: x.sub })),
         ...bkReq.map((r) => ({ id: "bq" + r.id, icon: "calendar", tone: "text-emerald-400", page: "bookings", title: `${r.customerName} — ${fmtQty(r.qty)} ${r.unit} ${r.productName}`, sub: `${r.code} · ${t("Booking request — approve karein")}` })),
         ...crPend.map((r) => ({ id: "cr" + r.id, icon: "shield", tone: "text-rose-400", page: "creditControl", title: `${r.customerName} — ${t("udhaar")} ${fmtMoney(r.amount)}`, sub: `${r.number} · ${t("Credit approval chahiye")}` })),
         ...crMine.map((r) => ({ id: "cm" + r.id, icon: "shield", tone: r.status === "Approved" ? "text-emerald-400" : "text-rose-400", page: "invoices", title: `${r.number} ${r.customerName}: ${t(r.status)}${r.status === "Approved" ? " · max " + fmtMoney(r.approvedCredit) : ""}`, sub: `${r.decision.by} · ${t("ab invoice dobara Save karein")}` })),
@@ -10705,7 +10724,7 @@ function App() {
         ...due.map(({ v, k, idx, n }) => ({ id: "vk" + v.id + k.id, icon: "calendar", tone: k.date < today ? "text-rose-400" : "text-emerald-400", page: "paymentsDue", title: `${v.number}${n > 1 ? ` (${idx + 1}/${n})` : ""} — ${v.payee} · ${fmtMoney(k.amount)}`, sub: k.date < today ? `${t("Overdue")} · ${fmtDate(k.date)}` : t("Payment due today") })),
       ],
     };
-  }, [loading, currentUser, finLive.vouchers, finLive.settings, finLive.portalPay, finLive.portalMsgs, finLive.deliveryPlans, finLive.leaves, finLive.advances, finLive.employees, finLive.creditRequests, finLive.creditState, finLive.bookingReqs, bookings, invoices, payments]);
+  }, [loading, currentUser, finLive.vouchers, finLive.settings, finLive.portalPay, finLive.portalMsgs, finLive.deliveryPlans, finLive.leaves, finLive.advances, finLive.employees, finLive.creditRequests, finLive.creditState, finLive.bookingReqs, finLive.acting, finLive.purchases, finLive.rents, finLive.pos, branches, bookings, invoices, payments]);
 
   // Website: customer codes + account summaries for the public "Mera account" check.
   useWebsiteSync({ loading, currentUser, customers: customers__all, setCustomers, invoices: invoices__all, payments: payments__all, returns: returns__all, exchanges: exchanges__all, promises: promises__all, transfers: transfers__all, adjustments: adjustments__all, bookings: bookings__all });
@@ -10815,6 +10834,7 @@ function App() {
     setTimeout(() => setScanFlash(false), 900);
     setCameraOpen(false);
     if (parsed.kind === "w") { setScanOpen(null); setPage("creditControl"); return; }
+    if (parsed.kind === "n") { setScanOpen(null); setPage("srBooks"); srOpenScan(parsed.id); return; }
     if (parsed.kind === "c") { setScanOpen(null); setFocusCustomerId(parsed.id); setPage("ledger"); return; }
     if (parsed.kind === "b") { setScanOpen(null); const bk = bookings.find((x) => x.id === parsed.id); if (bk) deliverFromBooking(bk); else alert(t("Booking nahi mili.")); return; }
     if (["e", "l", "a", "s"].includes(parsed.kind)) { setScanOpen(null); setHrScan({ kind: parsed.kind, id: parsed.id, n: Date.now() }); return; }
@@ -11091,6 +11111,9 @@ function App() {
     ),
     vouchers: <VouchersPage currentUser={currentUser} users={users} branches={branches} settings={settings} />,
     purchases: <PurchasesPage currentUser={currentUser} products={products} />,
+    srBooks: <SrBooksPage currentUser={currentUser} settings={settings} customers={visibleCustomers} payments={visiblePayments} invoices={visibleInvoices} returns={returns} exchanges={exchanges} transfers={transfers} adjustments={adjustments} savePayment={savePayment} patchPayments={patchPayments} />,
+    posts: <PostsPage currentUser={currentUser} branches={branches} />,
+    paintStock: <PaintStockPage currentUser={currentUser} />,
     purchaseOrders: <PurchaseOrdersPage currentUser={currentUser} products={products} settings={settings} />,
     purchaseVouchers: <PurchaseVouchersPage currentUser={currentUser} products={products} settings={settings} />,
     rentVouchers: <RentVouchersPage currentUser={currentUser} products={products} settings={settings} />,
@@ -11141,7 +11164,7 @@ function App() {
         <Sidebar
           page={page} setPage={goPage} role={currentUser.role} onLogout={handleLogout}
           companyName={settings.companyName} logoUrl={settings.logoUrl}
-          open={navOpen} onClose={() => setNavOpen(false)} branchLabel={branchLabel} badges={{ ...shellAlerts.badges, vouchers: finAlerts.count, paymentsDue: finAlerts.dueCount, portalRequests: finAlerts.portalCount, deliverySchedule: finAlerts.deliveryCount, bookings: finAlerts.bkCount, hrRequests: finAlerts.hrCount, creditControl: finAlerts.crCount }}
+          open={navOpen} onClose={() => setNavOpen(false)} branchLabel={branchLabel} badges={{ ...shellAlerts.badges, vouchers: finAlerts.count, paymentsDue: finAlerts.dueCount, portalRequests: finAlerts.portalCount, deliverySchedule: finAlerts.deliveryCount, bookings: finAlerts.bkCount, hrRequests: finAlerts.hrCount, creditControl: finAlerts.crCount, posts: finAlerts.psCount }}
         />
         <div className="flex-1 min-w-0 flex flex-col">
           {brIsSuper(currentUser) && <BranchViewBanner scope={brScopeNow} branches={branches} onBack={() => openBranchView("")} />}
@@ -13086,6 +13109,7 @@ const PRINT_SIZES = {
   full: { label: "A4", sub: "Full page invoice", desc: "210 × 297 mm · full page", widthMm: 210, heightMm: 297, padMm: 12, thermal: false, font: 16 },
   card: { label: "ID Card", sub: "CR80 · 86 × 54 mm", desc: "Card printer / PVC card", widthMm: 92, heightMm: 120, padMm: 3, thermal: false, fitHeight: true, font: 10 },
   a4: { label: "A4", sub: "Full page", desc: "210 × 297 mm", widthMm: 210, heightMm: 297, padMm: 14, thermal: false, font: 14.5 },
+  a4slip: { label: "A4 · 2 copies", sub: "Customer + office copy", desc: "210 × 297 mm", widthMm: 210, heightMm: 297, padMm: 0, thermal: false, font: 10, pageCss: "210mm 297mm" },
   half: { label: "Half Page", sub: "Half of A4", desc: "210 × 148 mm · print and PDF", widthMm: 210, heightMm: 148.5, padMm: 0, thermal: false, font: 10, pageCss: "210mm 148.5mm" },
 };
 const PRINT_SIZE_ORDER = ["t58", "t80", "a5"];
@@ -15018,7 +15042,7 @@ function QrSvg({ text, sizeMm = 20, style }) {
    same time do not overwrite each other's vouchers.
    ============================================================ */
 
-const FIN_KEYS = { vouchers: "ct-vouchers", settings: "ct-fin-settings", closings: "ct-cash-closings", moves: "ct-cash-moves", costs: "ct-cost-rates", portalPay: "ct-portal-payments", portalMsgs: "ct-portal-msgs", portalProfiles: "ct-portal-profiles", deliveryPlans: "ct-delivery-plans", employees: "ct-employees", attendance: "ct-attendance", leaves: "ct-leaves", advances: "ct-advances", salarySheets: "ct-salary-sheets", creditState: "ct-credit-state", creditLog: "ct-credit-log", creditRequests: "ct-credit-requests", urduDict: "ct-urdu-dict", bookingReqs: "ct-booking-requests", website: "ct-website", webReqs: "ct-web-requests", suppliers: "ct-suppliers", purchases: "ct-purchases", rateReqs: "ct-rate-requests", rents: "ct-rent-vouchers", transporters: "ct-transporters", stockAdj: "ct-stock-adjust", journals: "ct-journals", coa: "ct-coa", recons: "ct-bank-recons", pos: "ct-purchase-orders" };
+const FIN_KEYS = { vouchers: "ct-vouchers", settings: "ct-fin-settings", closings: "ct-cash-closings", moves: "ct-cash-moves", costs: "ct-cost-rates", portalPay: "ct-portal-payments", portalMsgs: "ct-portal-msgs", portalProfiles: "ct-portal-profiles", deliveryPlans: "ct-delivery-plans", employees: "ct-employees", attendance: "ct-attendance", leaves: "ct-leaves", advances: "ct-advances", salarySheets: "ct-salary-sheets", creditState: "ct-credit-state", creditLog: "ct-credit-log", creditRequests: "ct-credit-requests", urduDict: "ct-urdu-dict", bookingReqs: "ct-booking-requests", website: "ct-website", webReqs: "ct-web-requests", suppliers: "ct-suppliers", purchases: "ct-purchases", rateReqs: "ct-rate-requests", rents: "ct-rent-vouchers", transporters: "ct-transporters", stockAdj: "ct-stock-adjust", journals: "ct-journals", coa: "ct-coa", recons: "ct-bank-recons", pos: "ct-purchase-orders", acting: "ct-acting", srBooks: "ct-sr-books", srSlips: "ct-sr-slips", paintItems: "ct-paint-items", paintMoves: "ct-paint-moves" };
 
 const FIN_DEFAULT_SETTINGS = {
   categories: [
@@ -15075,7 +15099,7 @@ Object.entries(FIN_URDU).forEach(([en, ur]) => {
 
 /* ---------------- Store ---------------- */
 
-const finState = { loaded: false, vouchers: [], settings: FIN_DEFAULT_SETTINGS, closings: [], moves: [], costs: {}, portalPay: [], portalMsgs: [], portalProfiles: {}, deliveryPlans: {}, employees: [], attendance: [], leaves: [], advances: [], salarySheets: [], creditState: {}, creditLog: [], creditRequests: [], urduDict: {}, bookingReqs: [], website: {}, webReqs: [], suppliers: [], purchases: [], rateReqs: [], rents: [], transporters: [], stockAdj: [], journals: [], coa: [], recons: [], pos: [] };
+const finState = { loaded: false, vouchers: [], settings: FIN_DEFAULT_SETTINGS, closings: [], moves: [], costs: {}, portalPay: [], portalMsgs: [], portalProfiles: {}, deliveryPlans: {}, employees: [], attendance: [], leaves: [], advances: [], salarySheets: [], creditState: {}, creditLog: [], creditRequests: [], urduDict: {}, bookingReqs: [], website: {}, webReqs: [], suppliers: [], purchases: [], rateReqs: [], rents: [], transporters: [], stockAdj: [], journals: [], coa: [], recons: [], pos: [], acting: [], srBooks: [], srSlips: [], paintItems: [], paintMoves: [] };
 const finListeners = new Set();
 // Full (all-branch) copies; finState holds the active branch's view.
 const finRaw = {};
@@ -15176,7 +15200,7 @@ async function finFileGet(voucherId, kind) {
 /* ---------------- Helpers ---------------- */
 
 function finUserKey(u) { return u ? String(u.username || u.id || "") : ""; }
-function finActor(u) { return { key: finUserKey(u), name: (u && (u.name || u.username)) || "User", role: (u && u.role) || "" }; }
+function finActor(u) { const ac = psActingLabel(u); const nm = (u && (u.name || u.username)) || "User"; return { key: finUserKey(u), name: ac ? `${nm} (acting ${ac})` : nm, role: (u && u.role) || "", ...(ac ? { acting: ac } : {}) }; }
 function finIsStaff(u) { return !!u && (u.role === "admin" || u.role === "staff"); }
 
 function finApproverRule(settings, user) {
@@ -15313,8 +15337,9 @@ function finMovements({ settings, vouchers, moves, payments, invoices }) {
   (payments || []).forEach((p) => {
     if (!(Number(p.amount) > 0)) return;
     if (p.invoiceId ? cancelledIds.has(p.invoiceId) : p.note && p.note.startsWith("Against ") && cancelledNums.has(p.note.replace("Against ", "").trim())) return;
+    if (p.heldBy && !p.handover) return;
     list.push({
-      id: "p_" + p.id, date: p.date, accountId: finAccountForPaymentMethod(settings, p.method), inAmt: Number(p.amount), outAmt: 0,
+      id: "p_" + p.id, date: p.heldBy && p.handover ? p.handover.date : p.date, accountId: finAccountForPaymentMethod(settings, p.method), inAmt: Number(p.amount), outAmt: 0,
       kind: "Payment", title: p.customerName || "Customer", sub: `${p.method || "Cash"}${p.note ? " · " + p.note : ""}`,
     });
   });
@@ -17886,13 +17911,14 @@ function VoucherWorkspace({ voucherId, focusK, rev, currentUser, users, branches
 // What a scanner typed: a voucher / invoice QR link, or a plain voucher / invoice number.
 function finParseScan(text) {
   const s = String(text || "").trim();
-  const m = s.match(/verify=([ivelaswcb])\.([^&\s]+)/);
+  const m = s.match(/verify=([ivelaswcbn])\.([^&\s]+)/);
   if (m) {
     const k = s.match(/[&?]k=(\d+)/);
     const r = s.match(/[&?]r=(\d+)/);
     return { kind: m[1], id: decodeURIComponent(m[2]), k: k ? Number(k[1]) : 0, r: r ? Number(r[1]) : 0 };
   }
   if (/^CPV-\d{2}-\d{2}-\d{3,}$/i.test(s)) return { kind: "vn", number: s.toUpperCase() };
+  if (/^SR-\d{6}$/i.test(s)) return { kind: "n", id: s.toUpperCase() };
   if (/^(EMP|LV|ADV)-\d{3,}$/i.test(s)) return { kind: "hn", number: s.toUpperCase() };
   if (/^[A-Z]{1,5}-\d{2,}$/i.test(s)) return { kind: "in", number: s.toUpperCase() };
   return null;
@@ -19015,7 +19041,7 @@ function docVerifyUrl(kind, id) {
 function docVerifyParse() {
   try {
     const h = String(window.location.hash || "");
-    const m = h.match(/verify=([ivelaswcb])\.([^&]+)/);
+    const m = h.match(/verify=([ivelaswcbn])\.([^&]+)/);
     if (!m) return null;
     const k = h.match(/[&?]k=(\d+)/);
     const r = h.match(/[&?]r=(\d+)/);
@@ -19174,6 +19200,7 @@ function DocVerifyPage({ target, invoices, settings, onOpen, ledgerData }) {
   }
   if (target.kind === "b") return <BookingVerifyView bookingId={target.id} {...(ledgerData || {})} settings={settings} onOpen={onOpen} />;
   if (target.kind === "c") return <CustomerBalanceVerifyView customerId={target.id} {...(ledgerData || {})} settings={settings} onOpen={onOpen} />;
+  if (target.kind === "n") return <SrVerifyView no={target.id} settings={settings} onOpen={onOpen} />;
   if (target.kind === "w") return <CrVerifyView target={target} settings={settings} onOpen={onOpen} />;
   if (["e", "l", "a", "s"].includes(target.kind)) return <HrVerifyView target={target} settings={settings} onOpen={onOpen} />;
   return <VoucherVerifyView voucherId={target.id} target={target} settings={settings} onOpen={onOpen} />;
@@ -20545,6 +20572,8 @@ const HR_ACTIONS = [
   { id: "purchase.check", label: "Purchase voucher check + sign" },
   { id: "rent.approve", label: "Approve rent (truck) vouchers" },
   { id: "stock.adjust", label: "Approve stock adjustments (count, damage)" },
+  { id: "sr.enter", label: "Enter SR recovery slips (accounts)" },
+  { id: "sr.handover", label: "Receive recovery cash (cashier)" },
   { id: "accounts.journal", label: "Make journal vouchers and accounts (Admin approves)" },
 ];
 const HR_NAV_GROUP = {
@@ -20557,6 +20586,7 @@ const HR_NAV_GROUP = {
     { id: "salarySheet", label: "Salary Sheet", icon: "wallet" },
     { id: "salaryApprovals", label: "Salary Approvals", icon: "check" },
     { id: "collTargets", label: "Collection Targets", icon: "chart" },
+    { id: "posts", label: "Posts & Cover", icon: "shield" },
   ],
 };
 const HR_TEMPLATES = {
@@ -20577,7 +20607,7 @@ const HR_TEMPLATES = {
   custom: { label: "Custom", desc: "Khud tick karein", perms: [] },
 };
 // Pages a plain (old) staff login cannot open — only admin or given access.
-const HR_MANAGE_PAGES = ["employees", "salarySheet", "salaryApprovals", "urduTranslate", "collTargets", "productRates", "profitCalc", "purchaseOrders", "purchaseVouchers", "rentVouchers", "stock", "accounts", "bankRecon"];
+const HR_MANAGE_PAGES = ["employees", "salarySheet", "salaryApprovals", "urduTranslate", "collTargets", "productRates", "profitCalc", "purchaseOrders", "purchaseVouchers", "rentVouchers", "stock", "accounts", "bankRecon", "posts", "srBooks", "paintStock"];
 
 function hrEmployeeOf(user) {
   if (!user || !user.employeeId) return null;
@@ -20585,7 +20615,7 @@ function hrEmployeeOf(user) {
 }
 function hrPermsOf(user) {
   const emp = hrEmployeeOf(user);
-  if (emp) return Array.isArray(emp.perms) ? emp.perms : [];
+  if (emp) { const own = Array.isArray(emp.perms) ? emp.perms : []; const extra = psExtraPerms(emp); return extra.length ? [...new Set([...own, ...extra])] : own; }
   return Array.isArray(user && user.perms) ? user.perms : [];
 }
 function hrPageAllowed(user, pageId) {
@@ -21627,6 +21657,13 @@ function EmployeeForm({ initial, startTab, users, customers, branches, saveUser,
             <Field label="Full name"><input className={inputCls} value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
             <Field label="CNIC"><input className={inputCls} value={f.cnic} placeholder="35202-1234567-1" onChange={(e) => set({ cnic: e.target.value })} /></Field>
             <Field label="Post / designation"><input className={inputCls} value={f.post} list="hr-posts" placeholder="Manager, Clerk, Cashier, Driver…" onChange={(e) => set({ post: e.target.value })} /></Field>
+            <Field label="Post in system (for work cover)">
+              <select className={inputCls} value={f.postId || ""} data-emp-postid="1" onChange={(e) => set({ postId: e.target.value })}>
+                <option value="">{t("Auto from designation")}{psPostOf({ post: f.post }) ? ` · ${t(psPost(psPostOf({ post: f.post })).label)}` : ""}</option>
+                {PS_POSTS.map((p) => <option key={p.id} value={p.id}>{t(p.label)}</option>)}
+                <option value="none">{t("None (helper, driver, guard…)")}</option>
+              </select>
+            </Field>
             <datalist id="hr-posts">{["Manager", "Clerk", "Cashier", "Driver", "Helper", "Accountant", "Salesman", "Guard"].map((p) => <option key={p} value={p} />)}</datalist>
             <Field label="Monthly salary (Rs)"><input type="number" className={inputCls} value={f.salary} onChange={(e) => set({ salary: e.target.value })} /></Field>
             <Field label="Phone"><input className={inputCls} value={f.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
@@ -23490,6 +23527,1279 @@ function PvFromPoModal({ fin, currentUser, products, po, onClose }) {
   );
 }
 
+/* ============================================================
+   POSTS & COVER — every branch has fixed posts. When a post is vacant the work
+   goes up by itself (post → Branch Manager → Admin). Admin can give a dated
+   "acting charge" to an employee. Maker-checker rules stay (one person, one step).
+   fin.acting [{ id, empId, empName, postId, branchId, from, to, reason, by, at, ended }]
+   ============================================================ */
+const PS_POSTS = [
+  { id: "manager", label: "Branch Manager", ur: "برانچ مینیجر", need: true, match: /manag/i, perms: ["dashboard", "invoices", "invoiceHistory", "orders", "bookings", "deliverySchedule", "returns", "customers", "ledger", "payments", "promises", "vouchers", "paymentsDue", "reports", "attendance", "hrRequests", "creditControl", "purchases", "voucher.create", "voucher.approve", "hr.approve", "credit.block", "booking.refund", "rent.approve", "stock.adjust"] },
+  { id: "cashier", label: "Cashier", ur: "کیشیئر", need: true, match: /cash/i, perms: ["dashboard", "vouchers", "paymentsDue", "cashbook", "payments", "voucher.pay", "srBooks", "sr.handover"] },
+  { id: "accounts", label: "Accounts", ur: "اکاؤنٹس", match: /account/i, perms: ["vouchers", "paymentsDue", "cashbook", "accounts", "bankRecon", "voucher.sign", "hr.sign", "srBooks", "sr.enter"] },
+  { id: "purchase", label: "Purchase Officer", ur: "پرچیز آفیسر", match: /purchas/i, perms: ["purchaseOrders", "purchaseVouchers", "purchases", "purchase.check"] },
+  { id: "store", label: "Store Keeper", ur: "اسٹور کیپر", match: /store|godown/i, perms: ["stock", "rentVouchers", "purchases"] },
+  { id: "sales", label: "Salesman", ur: "سیلز مین", match: /sales|clerk/i, perms: ["dashboard", "invoices", "invoiceHistory", "orders", "bookings", "customers", "ledger", "payments", "voucher.create"] },
+];
+function psPost(id) { return PS_POSTS.find((p) => p.id === id); }
+function psPostOf(emp) {
+  if (!emp) return "";
+  if (emp.postId) return emp.postId === "none" ? "" : emp.postId;
+  const p = PS_POSTS.find((x) => x.match.test(String(emp.post || "")));
+  return p ? p.id : "";
+}
+function psAllEmployees() { return (finRaw.employees || finState.employees || []).filter((e) => e && e.status !== "Left"); }
+function psActingOn(a, d) { return !a.ended && String(a.from) <= d && d <= String(a.to); }
+function psActingOf(empId, d) { return (finState.acting || []).filter((a) => a.empId === empId && psActingOn(a, d || todayISO())); }
+function psHolders(branchId, postId, d) {
+  const day = d || todayISO(), b = brNorm(branchId);
+  const own = psAllEmployees().filter((e) => brNorm(e.branchId) === b && psPostOf(e) === postId).map((e) => ({ emp: e, acting: null }));
+  const act = (finState.acting || []).filter((a) => brNorm(a.branchId) === b && a.postId === postId && psActingOn(a, day))
+    .map((a) => ({ emp: psAllEmployees().find((e) => e.id === a.empId) || { id: a.empId, name: a.empName }, acting: a }))
+    .filter((x) => !own.some((o) => o.emp.id === x.emp.id));
+  return [...own, ...act];
+}
+// Who does the work of this post today.
+function psCover(branchId, postId, d) {
+  const h = psHolders(branchId, postId, d);
+  if (h.length) return { state: "filled", holders: h };
+  if (postId !== "manager") {
+    const m = psHolders(branchId, "manager", d);
+    if (m.length) return { state: "manager", holders: m };
+  }
+  return { state: "admin", holders: [] };
+}
+// Extra permissions an employee gets today: acting posts + vacant posts a manager covers.
+let psPermCache = { k: "", v: [] };
+function psExtraPerms(emp) {
+  if (!emp) return [];
+  const d = todayISO();
+  const k = `${emp.id}|${d}|${(finState.acting || []).length}|${JSON.stringify((finState.acting || []).map((a) => [a.id, a.ended]))}|${psAllEmployees().map((e) => `${e.id}:${psPostOf(e)}:${e.branchId || ""}`).join(",")}`;
+  if (psPermCache.k === k) return psPermCache.v;
+  const out = new Set();
+  const acting = psActingOf(emp.id, d);
+  acting.forEach((a) => { const p = psPost(a.postId); if (p) p.perms.forEach((x) => out.add(x)); });
+  const b = brNorm(emp.branchId);
+  const isMgr = psPostOf(emp) === "manager" || acting.some((a) => a.postId === "manager" && brNorm(a.branchId) === b);
+  if (isMgr) PS_POSTS.forEach((p) => { if (p.id !== "manager" && !psHolders(b, p.id, d).length) p.perms.forEach((x) => out.add(x)); });
+  psPermCache = { k, v: [...out] };
+  return psPermCache.v;
+}
+function psActingLabel(user) {
+  if (!user || !user.employeeId || !finState.acting || !finState.acting.length) return "";
+  const a = psActingOf(user.employeeId, todayISO());
+  return a.length ? a.map((x) => (psPost(x.postId) || {}).label).filter(Boolean).join(", ") : "";
+}
+// Work waiting more than 24 hours, with the post that should do it.
+function psStuck(fin, d) {
+  const day = d || todayISO(), lim = Date.now() - 24 * 3600 * 1000, out = [];
+  const old = (x) => { const tm = Date.parse(x.createdAt || (x.date ? `${x.date}T00:00:00` : "")); return tm && tm < lim; };
+  (finRaw.vouchers || fin.vouchers || []).forEach((v) => {
+    if (v.status === "Rejected" || v.status === "Cancelled") return;
+    const st = finVoucherState(v, day);
+    if (st.key === "pending" && old(v)) out.push({ id: "v" + v.id, branchId: brNorm(v.branchId), postId: "manager", what: `${v.number} · ${v.payee}`, sub: "Payment voucher waiting approval", since: v.createdAt || v.date, page: "vouchers" });
+    else if (st.key === "due" && st.next && String(st.next.date) < day) out.push({ id: "vp" + v.id, branchId: brNorm(v.branchId), postId: "cashier", what: `${v.number} · ${v.payee}`, sub: "Approved, not paid", since: st.next.date, page: "paymentsDue" });
+  });
+  (finRaw.purchases || fin.purchases || []).forEach((pv) => {
+    if (!pv.pv || pv.status !== "Signing" || !old(pv)) return;
+    const s = pvNext(pv);
+    out.push({ id: "pv" + pv.id, branchId: brNorm(pv.branchId), postId: s === "pcheck" ? "purchase" : s === "acc" ? "accounts" : "admin", what: `${pv.number} · ${pv.supplierName}`, sub: `Purchase voucher waiting ${(PV_STEPS.find((x) => x.id === s) || {}).label || ""}`, since: pv.createdAt, page: "purchaseVouchers" });
+  });
+  (finRaw.rents || fin.rents || []).forEach((rv) => {
+    if (rv.status === "Waiting" && old(rv)) out.push({ id: "rv" + rv.id, branchId: brNorm(rv.branchId), postId: "manager", what: `${rv.number} · ${rv.truckNo}`, sub: "Rent voucher waiting approval", since: rv.createdAt, page: "rentVouchers" });
+  });
+  (finRaw.pos || fin.pos || []).forEach((po) => {
+    if (po.status !== "Cancelled" && !po.pvId && old(po)) out.push({ id: "po" + po.id, branchId: brNorm(po.branchId), postId: "accounts", what: `${po.number} · ${po.supplierName}`, sub: "Purchase order — voucher not made", since: po.createdAt, page: "purchaseVouchers" });
+  });
+  return out.map((x) => ({ ...x, cover: x.postId === "admin" ? { state: "admin", holders: [] } : psCover(x.branchId, x.postId, day) }));
+}
+function psBranchName(branches, id) { const b = (branches || []).find((x) => brNorm(x.id) === brNorm(id)); return b ? b.name : id === BR_MAIN ? "Main Branch" : id; }
+function psCoverText(c, postId) {
+  if (c.state === "filled") return c.holders.map((h) => `${h.emp.name}${h.acting ? " (acting)" : ""}`).join(", ");
+  if (c.state === "manager") return `${t("Vacant")} → ${t("Manager")} ${c.holders.map((h) => h.emp.name).join(", ")}`;
+  return `${t("Vacant")} → Admin`;
+}
+// Warnings for Admin: required posts not covered + work stuck over 24 hours.
+function psAlerts(fin, branches) {
+  const d = todayISO(), list = [];
+  (branches && branches.length ? branches : DEFAULT_BRANCHES).forEach((b) => {
+    PS_POSTS.forEach((p) => {
+      const c = psCover(b.id, p.id, d);
+      if (c.state === "filled") return;
+      if (p.need && (p.id === "manager" || c.state === "admin")) list.push({ id: `pv-${b.id}-${p.id}`, tone: "bad", title: `${b.name}: ${p.label} ${t("post is vacant")}`, sub: t("Work goes to Admin — give an acting charge or hire.") });
+      else list.push({ id: `pv-${b.id}-${p.id}`, tone: "warn", title: `${b.name}: ${p.label} ${t("post is vacant")}`, sub: `${t("Work goes to")} ${c.state === "manager" ? `${t("Manager")} ${c.holders.map((h) => h.emp.name).join(", ")}` : "Admin"}` });
+    });
+  });
+  return { posts: list, stuck: psStuck(fin, d) };
+}
+
+function ActingModal({ fin, branches, initialBranch, initialPost, currentUser, onClose }) {
+  const [f, setF] = useState({ branchId: initialBranch || BR_MAIN, postId: initialPost || "cashier", empId: "", from: todayISO(), to: finAddDays(todayISO(), 7), reason: "" });
+  const [busy, setBusy] = useState(false);
+  const emps = psAllEmployees().filter((e) => brNorm(e.branchId) === brNorm(f.branchId));
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const emp = emps.find((e) => e.id === f.empId);
+  const clash = emp && psPostOf(emp) === f.postId;
+  async function save() {
+    if (!emp) { alert(t("Choose the employee.")); return; }
+    if (clash) { alert(t("This employee already holds this post.")); return; }
+    if (!f.from || !f.to || f.to < f.from) { alert(t("Check the dates: “To” must be on or after “From”.")); return; }
+    if (!String(f.reason).trim()) { alert(t("Write the reason (leave, new branch, post vacant…).")); return; }
+    setBusy(true);
+    try {
+      await finMutate("acting", (l) => [...l, { id: uid("act"), empId: emp.id, empName: emp.name, empNo: emp.number || "", postId: f.postId, branchId: brNorm(f.branchId), from: f.from, to: f.to, reason: String(f.reason).trim(), by: finActor(currentUser), at: new Date().toISOString(), ended: null }], true);
+      onClose();
+    } catch (e) { console.error(e); alert(t("Could not save. Check your internet connection and try again.")); setBusy(false); }
+  }
+  return (
+    <Modal title="Give acting charge" onClose={onClose}>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4">
+        <Field label="Branch"><select className={inputCls} value={f.branchId} data-act-branch="1" onChange={(e) => setF({ ...f, branchId: e.target.value, empId: "" })}>{(branches && branches.length ? branches : DEFAULT_BRANCHES).map((b) => <option key={b.id} value={brNorm(b.id)}>{b.name}</option>)}</select></Field>
+        <Field label="Post"><select className={inputCls} value={f.postId} data-act-post="1" onChange={set("postId")}>{PS_POSTS.map((p) => <option key={p.id} value={p.id}>{t(p.label)}</option>)}</select></Field>
+      </div>
+      <Field label="Employee *">
+        <select className={inputCls} value={f.empId} data-act-emp="1" onChange={set("empId")}>
+          <option value="">{t("— choose —")}</option>
+          {emps.map((e) => <option key={e.id} value={e.id}>{e.name} · {e.post || "—"}</option>)}
+        </select>
+      </Field>
+      {emps.length === 0 && <div className="text-[12px] text-amber-600 -mt-1 mb-2">{t("No employee in this branch yet. Until someone is hired or moved here, the work goes to Admin.")}</div>}
+      {clash && <div className="text-[12px] text-rose-500 -mt-1 mb-2">{t("This employee already holds this post.")}</div>}
+      <div className="grid grid-cols-2 gap-x-4">
+        <Field label="From"><input type="date" className={inputCls} value={f.from} data-act-from="1" onChange={set("from")} /></Field>
+        <Field label="To"><input type="date" className={inputCls} value={f.to} data-act-to="1" onChange={set("to")} /></Field>
+      </div>
+      <Field label="Reason *"><input className={inputCls} value={f.reason} data-act-reason="1" onChange={set("reason")} placeholder={t("e.g. cashier on leave, new branch")} /></Field>
+      <div className="rounded-xl px-3.5 py-2.5 mb-3 text-[12.5px] ct-t2" style={{ background: "#F1F5F9" }}>
+        🔒 {t("The access of this post is added only for these dates and ends by itself. Prints and history show the name as “(acting …)”. One person still cannot do two steps of the same voucher.")}
+      </div>
+      <div className="flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={busy}>✓ {t("Give charge")}</Btn></div>
+    </Modal>
+  );
+}
+
+/* =====================================================================
+   PAINT HOUSE — barcode stock (Rack = shop shelf, Store = godown)
+   fin.paintItems [{ id, company, product, shade, pack, barcodes:[{code, at, by}], rackLoc, min, rate (incl. tax), taxPct, createdAt, by }]
+   fin.paintMoves [{ id, at, date, itemId, rack:±n, store:±n, type: opening|in|transfer|count|sale|void, supplier, ref, note, by }]
+   Stock is never stored as a number: it is the sum of the moves.
+   ===================================================================== */
+
+const PAINT_PACKS = ["Tinlet", "Quarter", "Gallon", "Drummy", "Drum", "Litre", "Kg", "Other"];
+const PAINT_COMPANIES = ["Corona", "Berger", "Diamond", "Nippon", "Dulux", "ICI", "Brighto", "Master", "Jotun", "Kansai", "Buxly", "Gobi"];
+
+function paintCode(s) { return String(s || "").replace(/\s+/g, "").toUpperCase(); }
+function paintName(it) { return it ? [it.product, it.shade, it.pack].filter(Boolean).join(" · ") : ""; }
+function paintStockMap(fin) {
+  const m = {};
+  (fin.paintMoves || []).forEach((mv) => {
+    const s = m[mv.itemId] || (m[mv.itemId] = { rack: 0, store: 0 });
+    s.rack += Number(mv.rack) || 0; s.store += Number(mv.store) || 0;
+  });
+  return m;
+}
+function paintStockOf(fin, id) { return paintStockMap(fin)[id] || { rack: 0, store: 0 }; }
+function paintFindCode(fin, code) {
+  const c = paintCode(code);
+  if (!c) return null;
+  return (fin.paintItems || []).find((it) => (it.barcodes || []).some((b) => paintCode(b.code) === c)) || null;
+}
+function paintStatus(it, s) {
+  const tot = s.rack + s.store, min = Number(it.min) || 0;
+  if (tot <= 0) return { id: "out", label: "Finished", cls: "text-rose-600", bg: "rgba(225,29,72,.10)" };
+  if (min > 0 && tot <= min) return { id: "low", label: "Low stock", cls: "text-rose-600", bg: "rgba(225,29,72,.10)" };
+  if (s.rack <= 0 && s.store > 0) return { id: "rack", label: "Rack empty", cls: "text-amber-600", bg: "rgba(245,158,11,.14)" };
+  return { id: "ok", label: "Good", cls: "text-emerald-600", bg: "rgba(16,185,129,.12)" };
+}
+function paintCanCount(u) { return !!u && (u.role === "admin" || hrAllow(u, "stock.adjust")); }
+function paintCanRate(u) { return !!u && (u.role === "admin" || hrAllow(u, "rates.approve")); }
+async function paintAddMove(currentUser, mv) {
+  await finMutate("paintMoves", (list) => [...list, { id: uid("pm"), at: new Date().toISOString(), date: todayISO(), by: finActor(currentUser), ...mv }], true);
+}
+
+/* ---------- beep ---------- */
+let paintAudio = null;
+function paintBeep(ok) {
+  try {
+    paintAudio = paintAudio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = paintAudio.createOscillator(), g = paintAudio.createGain();
+    o.frequency.value = ok ? 1250 : 320; g.gain.value = 0.12;
+    o.connect(g); g.connect(paintAudio.destination); o.start(); o.stop(paintAudio.currentTime + (ok ? 0.09 : 0.25));
+    if (navigator.vibrate) navigator.vibrate(ok ? 60 : [80, 60, 80]);
+  } catch {}
+}
+
+/* ---------- scanner gun (keyboard mode): fast keys ending with Enter ---------- */
+function usePaintGun(onCode, enabled = true) {
+  const ref = React.useRef({ buf: "", last: 0, start: 0, el: null });
+  const cb = React.useRef(onCode);
+  cb.current = onCode;
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const onKey = (e) => {
+      const st = ref.current, now = performance.now();
+      if (now - st.last > 80) { st.buf = ""; st.start = now; st.el = document.activeElement; }
+      st.last = now;
+      if (e.key === "Enter") {
+        const text = st.buf; st.buf = "";
+        const fast = text.length >= 4 && (now - st.start) / Math.max(1, text.length) < 40;
+        if (!fast || !/^[A-Za-z0-9\-.]+$/.test(text) || finParseScan(text)) return;
+        const el = st.el;
+        if (el && el.getAttribute && el.getAttribute("data-paint-scan")) return; // that box handles Enter itself
+        e.preventDefault(); e.stopPropagation();
+        if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA") && typeof el.value === "string" && el.value.includes(text)) {
+          const proto = el.tagName === "INPUT" ? window.HTMLInputElement.prototype : window.HTMLTextAreaElement.prototype;
+          Object.getOwnPropertyDescriptor(proto, "value").set.call(el, el.value.replace(text, ""));
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        cb.current(text);
+        return;
+      }
+      if (e.key && e.key.length === 1) st.buf += e.key;
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [enabled]);
+}
+
+/* ---------- camera: native BarcodeDetector, else ZXing (loaded on first use) ---------- */
+let paintZxingP = null;
+function paintLoadZxing() {
+  if (window.ZXing) return Promise.resolve(window.ZXing);
+  if (!paintZxingP) paintZxingP = new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js";
+    s.onload = () => (window.ZXing ? res(window.ZXing) : rej(new Error("zxing")));
+    s.onerror = () => { paintZxingP = null; rej(new Error("zxing")); };
+    document.head.appendChild(s);
+  });
+  return paintZxingP;
+}
+const PAINT_CAM_KEY = "ct-paint-cam";
+function PaintCamera({ onCode, height = 240 }) {
+  const videoRef = React.useRef(null);
+  const cb = React.useRef(onCode);
+  cb.current = onCode;
+  const [on, setOn] = useState(() => { try { return localStorage.getItem(PAINT_CAM_KEY) !== "0"; } catch { return true; } });
+  const [msg, setMsg] = useState("");
+  const [torch, setTorch] = useState(false);
+  const streamRef = React.useRef(null);
+  useEffect(() => { try { localStorage.setItem(PAINT_CAM_KEY, on ? "1" : "0"); } catch {} }, [on]);
+  useEffect(() => {
+    if (!on) return undefined;
+    let stopped = false, timer = null, last = { code: "", t: 0 }, cycle = 0;
+    const hit = (raw) => {
+      const code = paintCode(raw);
+      if (!code) return;
+      const now = Date.now();
+      if (code === last.code && now - last.t < 2000) { last.t = now; return; }
+      last = { code, t: now };
+      cb.current(code);
+    };
+    (async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setMsg(t("This browser cannot use the camera. Use the scanner gun or type the barcode.")); return; }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } });
+        if (stopped) { stream.getTracks().forEach((tr) => tr.stop()); return; }
+        streamRef.current = stream;
+        const v = videoRef.current; v.srcObject = stream; await v.play();
+      } catch { setMsg(t("Camera permission was not given.")); return; }
+      let det = null;
+      if (typeof window.BarcodeDetector !== "undefined") {
+        try {
+          const want = ["ean_13", "ean_8", "code_128", "code_39", "code_93", "upc_a", "upc_e", "itf", "codabar", "qr_code"];
+          const sup = window.BarcodeDetector.getSupportedFormats ? await window.BarcodeDetector.getSupportedFormats() : want;
+          const fm = want.filter((f) => sup.includes(f));
+          if (fm.length) det = new window.BarcodeDetector({ formats: fm });
+        } catch { det = null; }
+      }
+      let Z = null, reader = null;
+      const canvas = document.createElement("canvas");
+      if (!det) {
+        try {
+          Z = await paintLoadZxing();
+          reader = new Z.MultiFormatReader();
+          const hints = new Map();
+          hints.set(Z.DecodeHintType.TRY_HARDER, true);
+          hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.ITF, Z.BarcodeFormat.CODABAR, Z.BarcodeFormat.QR_CODE]);
+          reader.setHints(hints);
+        } catch { if (!stopped) setMsg(t("Barcode reader could not load (internet needed once). Use the scanner gun or type the barcode.")); return; }
+      }
+      const tick = async () => {
+        if (stopped) return;
+        const v = videoRef.current;
+        if (v && v.readyState >= 2 && v.videoWidth) {
+          try {
+            if (det) {
+              const codes = await det.detect(v);
+              if (codes && codes[0] && codes[0].rawValue) hit(codes[0].rawValue);
+            } else {
+              // 4 tries in turn: full, full turned 90°, centre zoom, centre zoom turned — bucket barcodes are often standing.
+              const k = cycle++ % 4, crop = k >= 2, rot = k % 2 === 1;
+              const vw = v.videoWidth, vh = v.videoHeight;
+              const sw = crop ? vw * 0.55 : vw, sh = crop ? vh * 0.6 : vh, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+              const scale = Math.min(1, 900 / Math.max(sw, sh));
+              canvas.width = Math.round(sw * scale); canvas.height = Math.round(sh * scale);
+              const ctx = canvas.getContext("2d", { willReadFrequently: true });
+              ctx.drawImage(v, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+              let src = new Z.HTMLCanvasElementLuminanceSource(canvas);
+              if (rot) src = src.rotateCounterClockwise();
+              const res = reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(src)));
+              if (res) hit(res.getText());
+            }
+          } catch {}
+        }
+        timer = setTimeout(tick, det ? 160 : 90);
+      };
+      tick();
+    })();
+    return () => { stopped = true; if (timer) clearTimeout(timer); if (streamRef.current) { streamRef.current.getTracks().forEach((tr) => tr.stop()); streamRef.current = null; } };
+  }, [on]);
+  async function toggleTorch() {
+    try {
+      const tr = streamRef.current && streamRef.current.getVideoTracks()[0];
+      if (!tr) return;
+      await tr.applyConstraints({ advanced: [{ torch: !torch }] });
+      setTorch(!torch);
+    } catch { alert(t("This camera has no light.")); }
+  }
+  if (!on) return (
+    <div className="rounded-2xl flex items-center justify-between gap-3 px-4 py-3" style={{ background: "#0b1220", color: "#cbd5e1" }}>
+      <span className="text-[13px]">📷 {t("Camera is off")}</span>
+      <Btn small onClick={() => setOn(true)}>{t("Start camera")}</Btn>
+    </div>
+  );
+  return (
+    <div className="rounded-2xl overflow-hidden relative" style={{ background: "#0b1220", height }} data-paint-cam="1">
+      {msg ? <div className="p-4 text-[13px] text-amber-300">{msg}</div> : <video ref={videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+      {!msg && <div style={{ position: "absolute", left: "15%", right: "15%", top: "15%", bottom: "15%", border: "2px solid rgba(255,255,255,.85)", borderRadius: 12, pointerEvents: "none" }} />}
+      {!msg && <div className="ct-paint-laser" style={{ position: "absolute", left: "17%", right: "17%", top: "50%", height: 2, background: "#ef4444", boxShadow: "0 0 10px #ef4444", pointerEvents: "none" }} />}
+      <div style={{ position: "absolute", left: 10, right: 10, bottom: 10, display: "flex", justifyContent: "space-between" }}>
+        <Btn small variant="ghost" onClick={toggleTorch}>🔦 {t("Light")}</Btn>
+        <Btn small variant="ghost" onClick={() => setOn(false)}>✕ {t("Camera off")}</Btn>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- product form ---------- */
+function PaintItemModal({ item, code, currentUser, onClose, onSaved }) {
+  useLanguage();
+  const fin = useFin();
+  const isNew = !item;
+  const canRate = paintCanRate(currentUser) || isNew;
+  const [f, setF] = useState(() => item ? { company: item.company || "", product: item.product || "", shade: item.shade || "", pack: item.pack || "Gallon", rackLoc: item.rackLoc || "", min: item.min || "", rate: item.rate || "", taxPct: item.taxPct != null ? item.taxPct : 18 }
+    : { company: "Corona", product: "", shade: "", pack: "Gallon", rackLoc: "", min: "", rate: "", taxPct: 18, openRack: "", openStore: "" });
+  const [codes, setCodes] = useState(() => item ? (item.barcodes || []).map((b) => b.code) : code ? [paintCode(code)] : []);
+  const [nc, setNc] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const rate = Number(f.rate) || 0, tax = Number(f.taxPct) || 0;
+  const excl = tax > 0 ? Math.round((rate / (1 + tax / 100)) * 100) / 100 : rate;
+  function addCode(v) {
+    const c = paintCode(v);
+    if (!c) return;
+    if (codes.includes(c)) { setNc(""); return; }
+    const other = paintFindCode(fin, c);
+    if (other && (!item || other.id !== item.id)) { alert(`${t("This barcode is already linked to")} ${paintName(other)}`); return; }
+    setCodes([...codes, c]); setNc("");
+  }
+  usePaintGun((c) => addCode(c));
+  async function save() {
+    if (!f.product.trim()) { alert(t("Write the product name.")); return; }
+    if (!f.pack) { alert(t("Choose the packing.")); return; }
+    if (!(rate > 0)) { alert(t("Write the sale rate (incl. tax).")); return; }
+    for (const c of codes) { const o = paintFindCode(fin, c); if (o && (!item || o.id !== item.id)) { alert(`${c}: ${t("already linked to")} ${paintName(o)}`); return; } }
+    setBusy(true);
+    const now = new Date().toISOString();
+    const keepAt = {}; (item ? item.barcodes || [] : []).forEach((b) => { keepAt[paintCode(b.code)] = b; });
+    const barcodes = codes.map((c) => keepAt[c] || { code: c, at: now, by: finActor(currentUser).name });
+    const base = { company: f.company.trim(), product: f.product.trim(), shade: f.shade.trim(), pack: f.pack, rackLoc: f.rackLoc.trim(), min: Number(f.min) || 0, rate: canRate ? rate : item.rate, taxPct: canRate ? tax : item.taxPct, barcodes };
+    const id = item ? item.id : uid("pi");
+    await finMutate("paintItems", (list) => item ? list.map((x) => (x.id === id ? { ...x, ...base, editedAt: now } : x)) : [...list, { id, ...base, createdAt: now, by: finActor(currentUser) }], true);
+    if (isNew && ((Number(f.openRack) || 0) || (Number(f.openStore) || 0))) await paintAddMove(currentUser, { itemId: id, rack: Number(f.openRack) || 0, store: Number(f.openStore) || 0, type: "opening", note: "Opening stock" });
+    setBusy(false);
+    if (onSaved) onSaved(id); else onClose();
+  }
+  return (
+    <Modal title={isNew ? t("New paint product") : t("Edit paint product")} onClose={onClose} wide="lg">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 12 }}>
+        <Field label="Company"><input className={inputCls} list="ct-paint-cos" value={f.company} onChange={set("company")} data-paint-f="company" /></Field>
+        <Field label="Product *"><input className={inputCls} value={f.product} onChange={set("product")} placeholder="Sun Reflect Weather Barrier" data-paint-f="product" /></Field>
+        <Field label="Shade"><input className={inputCls} value={f.shade} onChange={set("shade")} placeholder="Beaver 816" data-paint-f="shade" /></Field>
+        <Field label="Packing *"><select className={inputCls} value={f.pack} onChange={set("pack")} data-paint-f="pack">{PAINT_PACKS.map((p) => <option key={p} value={p}>{p}</option>)}</select></Field>
+        <Field label="Rack location"><input className={inputCls} value={f.rackLoc} onChange={set("rackLoc")} placeholder="R-3 / Shelf B" data-paint-f="rackLoc" /></Field>
+        <Field label="Low stock level"><input type="number" className={inputCls} value={f.min} onChange={set("min")} data-paint-f="min" /></Field>
+        <Field label="Sale rate incl. tax (Rs) *"><input type="number" className={inputCls} value={f.rate} onChange={set("rate")} disabled={!canRate} data-paint-f="rate" /></Field>
+        <Field label="Sales tax %"><input type="number" className={inputCls} value={f.taxPct} onChange={set("taxPct")} disabled={!canRate} data-paint-f="tax" /></Field>
+      </div>
+      <datalist id="ct-paint-cos">{PAINT_COMPANIES.map((c) => <option key={c} value={c} />)}</datalist>
+      {rate > 0 && <div className="text-[12.5px] ct-t3 mt-2">{t("Price")}: {fmtMoney(excl)} + {t("tax")} {fmtMoney(Math.round((rate - excl) * 100) / 100)} = <b className="ct-h">{fmtMoney(rate)}</b>{!canRate && <span> · {t("Only Admin can change the rate")}</span>}</div>}
+      <div className="mt-4">
+        <div className="text-[12.5px] font-bold ct-t2 mb-1.5">{t("Company barcodes")} <span className="ct-t3 font-normal">— {t("scan with the gun or type and press Enter")}</span></div>
+        <div className="flex flex-wrap gap-2 mb-2" data-paint-codes="1">
+          {codes.length === 0 && <span className="text-[12.5px] ct-t3">{t("No barcode yet")}</span>}
+          {codes.map((c) => <span key={c} className="rounded-lg px-2.5 py-1 text-[12.5px] font-mono" style={{ background: "#eef2ff", color: "#3730a3" }}>{c} <button className="ms-1 font-bold" onClick={() => setCodes(codes.filter((x) => x !== c))}>✕</button></span>)}
+        </div>
+        <div className="flex gap-2"><input className={`${inputCls} !w-64 font-mono`} value={nc} onChange={(e) => setNc(e.target.value)} data-paint-scan="1" data-paint-newcode="1" placeholder="1004295110" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCode(nc); } }} /><Btn small variant="ghost" onClick={() => addCode(nc)}>+ {t("Add")}</Btn></div>
+      </div>
+      {isNew && (
+        <div className="mt-4" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, maxWidth: 440 }}>
+          <Field label="Opening stock — Rack"><input type="number" className={inputCls} value={f.openRack} onChange={set("openRack")} data-paint-f="openRack" /></Field>
+          <Field label="Opening stock — Store"><input type="number" className={inputCls} value={f.openStore} onChange={set("openStore")} data-paint-f="openStore" /></Field>
+        </div>
+      )}
+      <div className="flex justify-end gap-2 mt-5"><Btn variant="ghost" onClick={onClose}>{t("Cancel")}</Btn><Btn onClick={save} disabled={busy}>✓ {t("Save product")}</Btn></div>
+    </Modal>
+  );
+}
+
+/* ---------- unknown barcode → link to a product once ---------- */
+function PaintLinkModal({ code, currentUser, onClose, onLinked }) {
+  useLanguage();
+  const fin = useFin();
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(null);
+  const [newOpen, setNewOpen] = useState(false);
+  const c = paintCode(code);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = (fin.paintItems || []).filter((it) => { const s = `${it.company} ${it.product} ${it.shade} ${it.pack}`.toLowerCase(); return words.every((w) => s.includes(w)); }).slice(0, 8);
+  const stock = paintStockMap(fin);
+  async function link() {
+    if (!sel) return;
+    const other = paintFindCode(fin, c);
+    if (other) { onLinked(other.id); return; }
+    await finMutate("paintItems", (l) => l.map((x) => (x.id === sel.id ? { ...x, barcodes: [...(x.barcodes || []), { code: c, at: new Date().toISOString(), by: finActor(currentUser).name }] } : x)), true);
+    onLinked(sel.id);
+  }
+  if (newOpen) return <PaintItemModal code={c} currentUser={currentUser} onClose={onClose} onSaved={(id) => onLinked(id)} />;
+  return (
+    <Modal title={t("New barcode — which product is this?")} onClose={onClose} wide="lg">
+      <div className="text-[13px] ct-t3 mb-3">{t("This company barcode is not in the system yet. Choose the product once — after that every box with this barcode is picked up by itself.")}</div>
+      <div className="rounded-xl px-4 py-3 mb-3" style={{ background: "#fff7ed", color: "#9a3412" }} data-paint-unknown={c}><b className="font-mono text-[17px]">{c}</b><div className="text-[12px]">{t("Scanned just now · not linked to any product")}</div></div>
+      <input className={inputCls} autoFocus value={q} onChange={(e) => { setQ(e.target.value); setSel(null); }} placeholder={t("Search product, shade, packing…")} data-paint-linkq="1" />
+      <div className="mt-2 rounded-xl border border-slate-200 overflow-hidden">
+        {list.length === 0 && <div className="px-3 py-3 text-[13px] ct-t3">{t("No product found. Make a new one.")}</div>}
+        {list.map((it) => { const s = stock[it.id] || { rack: 0, store: 0 }; return (
+          <button key={it.id} className="w-full text-start px-3 py-2.5 border-t first:border-t-0 border-slate-200/70 flex justify-between gap-3" style={sel && sel.id === it.id ? { background: "#FFF8E6" } : null} onClick={() => setSel(it)} data-paint-pick={it.id}>
+            <span><b className="ct-h">{paintName(it)}</b><span className="text-[12px] ct-t3"> · {it.company}</span></span>
+            <span className="text-[12px] ct-t3 whitespace-nowrap">{(it.barcodes || []).length} {t("barcodes")} · {t("Rack")} {s.rack} · {t("Store")} {s.store}</span>
+          </button>); })}
+      </div>
+      <div className="text-[12px] ct-t3 mt-2">{t("One product can keep many barcodes — the company sometimes prints a new barcode on a new batch of the same shade.")}</div>
+      <div className="flex flex-wrap justify-end gap-2 mt-4">
+        <Btn variant="ghost" onClick={onClose}>{t("Cancel")}</Btn>
+        <Btn variant="ghost" onClick={() => setNewOpen(true)}>+ {t("New product instead")}</Btn>
+        <Btn onClick={link} disabled={!sel}>✓ {t("Link barcode")}</Btn>
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------- Live Scan: Stock In / Store → Rack / Check & Count ---------- */
+function PaintBoxes({ s, d }) {
+  const box = (label, a, b, hl) => (
+    <div className="rounded-2xl px-3 py-3 text-center" style={{ background: hl ? "#FFF8E6" : "rgba(148,163,184,.10)", outline: hl ? "2px solid #D9A632" : "none" }}>
+      <div className="text-[11px] font-extrabold tracking-wider ct-t3">{t(label)}</div>
+      <div className="text-[24px] font-extrabold ct-h tabular-nums">{a}{b != null && b !== a ? <span> → {b}</span> : null}</div>
+    </div>
+  );
+  const dr = d ? d.rack : 0, ds = d ? d.store : 0;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10 }} data-paint-boxes="1">
+      {box("RACK", s.rack, s.rack + dr, !!dr)}{box("STORE", s.store, s.store + ds, !!ds)}{box("TOTAL", s.rack + s.store, s.rack + s.store + dr + ds, false)}
+    </div>
+  );
+}
+
+function PaintScanModal({ currentUser, startMode = "in", startItemId = null, onClose }) {
+  useLanguage();
+  const fin = useFin();
+  const [mode, setMode] = useState(startMode);
+  const [itemId, setItemId] = useState(startItemId);
+  const [where, setWhere] = useState("store");
+  const [qty, setQty] = useState(1);
+  const [dir, setDir] = useState("toRack");
+  const [cnt, setCnt] = useState({ rack: "", store: "", note: "" });
+  const [sup, setSup] = useState({ supplier: "", ref: "" });
+  const [flash, setFlash] = useState(null);
+  const [unknown, setUnknown] = useState(null);
+  const [typed, setTyped] = useState("");
+  const [log, setLog] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const it = itemId ? (fin.paintItems || []).find((x) => x.id === itemId) : null;
+  const s = it ? paintStockOf(fin, it.id) : { rack: 0, store: 0 };
+  const canCount = paintCanCount(currentUser);
+  const stateRef = React.useRef({});
+  stateRef.current = { itemId, mode, s };
+  function choose(id, fromScan) {
+    const st = stateRef.current;
+    const ss = paintStockOf(finState, id);
+    if (fromScan && st.mode === "in" && st.itemId === id) { setQty((q) => (Number(q) || 0) + 1); return; }
+    setItemId(id);
+    if (st.mode === "in") setQty(1);
+    if (st.mode === "move") setQty(ss.store > 0 ? ss.store : 0);
+    if (st.mode === "count") setCnt({ rack: String(ss.rack), store: String(ss.store), note: "" });
+  }
+  function onCode(raw) {
+    const c = paintCode(raw);
+    if (!c || unknown) return;
+    const found = paintFindCode(finState, c);
+    if (found) { paintBeep(true); setFlash({ ok: true, text: `${c} · ${paintName(found)}` }); choose(found.id, true); }
+    else { paintBeep(false); setFlash({ ok: false, text: `${c} · ${t("not in system")}` }); setUnknown(c); }
+  }
+  usePaintGun(onCode, !unknown);
+  useEffect(() => { if (it) { if (mode === "move") setQty(dir === "toRack" ? s.store : s.rack); if (mode === "count") setCnt({ rack: String(s.rack), store: String(s.store), note: "" }); if (mode === "in") setQty(1); } }, [mode, dir]); // eslint-disable-line
+  const q = Math.max(0, Math.floor(Number(qty) || 0));
+  let delta = null, err = "";
+  if (it && mode === "in") delta = where === "store" ? { rack: 0, store: q } : { rack: q, store: 0 };
+  if (it && mode === "move") { delta = dir === "toRack" ? { rack: q, store: -q } : { rack: -q, store: q }; if (q > (dir === "toRack" ? s.store : s.rack)) err = t("Not that much stock there."); }
+  if (it && mode === "count") { const r = Math.floor(Number(cnt.rack)), st = Math.floor(Number(cnt.store)); if (cnt.rack === "" || cnt.store === "" || !Number.isFinite(r) || !Number.isFinite(st) || r < 0 || st < 0) err = t("Write the counted Rack and Store."); else delta = { rack: r - s.rack, store: st - s.store }; }
+  async function save() {
+    if (!it || !delta || err || busy) return;
+    if (mode !== "count" && q <= 0) return;
+    if (mode === "count" && !delta.rack && !delta.store) { alert(t("Count matches the system. Nothing to change.")); return; }
+    if (mode === "count" && !cnt.note.trim()) { alert(t("Write why the count is different (damage, wrong entry…).")); return; }
+    setBusy(true);
+    const mv = { itemId: it.id, rack: delta.rack, store: delta.store, type: mode === "in" ? "in" : mode === "move" ? "transfer" : "count",
+      supplier: mode === "in" ? sup.supplier.trim() : "", ref: mode === "in" ? sup.ref.trim() : "", note: mode === "count" ? cnt.note.trim() : "" };
+    await paintAddMove(currentUser, mv);
+    const txt = mode === "in" ? `+${q} ${where === "store" ? t("Store") : t("Rack")}` : mode === "move" ? `${q} ${dir === "toRack" ? t("Store → Rack") : t("Rack → Store")}` : t("Counted");
+    setLog((l) => [{ name: paintName(it), txt, at: Date.now() }, ...l].slice(0, 6));
+    setBusy(false);
+    setFlash({ ok: true, text: `${t("Saved")} · ${paintName(it)} · ${txt}` });
+    setItemId(null); setQty(1); setCnt({ rack: "", store: "", note: "" });
+  }
+  const modes = [["in", "Stock In"], ["move", "Store ↔ Rack"], ["count", "Check / Count"]];
+  return (
+    <Modal title={t("Live Scan")} onClose={onClose} wide="xl">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 18 }}>
+        <div>
+          <div className="flex rounded-xl p-1 gap-1 mb-3" style={{ background: "rgba(148,163,184,.14)" }}>
+            {modes.map(([id, l]) => (id !== "count" || canCount) && <button key={id} className="flex-1 rounded-lg py-2 text-[13px] font-bold" style={mode === id ? { background: "#0F1B3D", color: "#fff" } : null} onClick={() => setMode(id)} data-paint-mode={id}>{t(l)}</button>)}
+          </div>
+          <PaintCamera onCode={onCode} />
+          {flash && <div className="rounded-xl px-3 py-2.5 mt-2.5 text-[13.5px] font-bold" style={{ background: flash.ok ? "rgba(16,185,129,.12)" : "rgba(225,29,72,.10)", color: flash.ok ? "#047857" : "#be123c" }} data-paint-flash="1">{flash.ok ? "✓" : "✕"} {flash.text}</div>}
+          <div className="flex gap-2 mt-2.5"><input className={`${inputCls} font-mono`} placeholder={t("Type barcode + Enter")} value={typed} onChange={(e) => setTyped(e.target.value)} data-paint-scan="1" data-paint-type="1" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const v = typed; setTyped(""); onCode(v); } }} /></div>
+          <div className="text-[12px] ct-t3 mt-2">{t("Scanner gun also works — just scan. Standing (vertical) barcodes are read too.")}</div>
+          {log.length > 0 && <div className="mt-3"><div className="text-[11px] font-extrabold tracking-wider ct-t3 mb-1">{t("LAST SCANS")}</div>{log.map((x) => <div key={x.at} className="flex justify-between text-[12.5px] py-1 border-t border-slate-200/60"><span className="ct-h">{x.name}</span><span className="ct-t3">{x.txt}</span></div>)}</div>}
+        </div>
+        <div>
+          {!it ? (
+            <div className="rounded-2xl px-4 py-10 text-center ct-t3 text-[14px]" style={{ border: "1.5px dashed rgba(148,163,184,.6)" }} data-paint-wait="1">📦 {t("Scan a box to start")}</div>
+          ) : (
+            <div data-paint-item={it.id}>
+              <div className="rounded-2xl px-4 py-3 mb-3" style={{ background: "rgba(148,163,184,.10)" }}>
+                <div className="text-[18px] font-extrabold ct-h">{it.product}</div>
+                <div className="text-[13.5px] ct-t2">{[it.shade, it.pack, it.company].filter(Boolean).join(" · ")} · {t("Rate")} {fmtMoney(it.rate)}</div>
+                <div className="text-[12px] ct-t3 font-mono">{(it.barcodes || []).map((b) => b.code).join(" · ")}{it.rackLoc ? <span className="font-sans"> · {t("Rack location")} <b>{it.rackLoc}</b></span> : null}</div>
+              </div>
+              <PaintBoxes s={s} d={delta} />
+              {mode === "in" && <>
+                <div className="text-[11.5px] font-extrabold tracking-wider mt-4 mb-1.5" style={{ color: "#B7861F" }}>{t("WHERE")}</div>
+                <div className="flex rounded-xl p-1 gap-1" style={{ background: "rgba(148,163,184,.14)", maxWidth: 340 }}>{[["store", "Store (godown)"], ["rack", "Rack (shop)"]].map(([id, l]) => <button key={id} className="flex-1 rounded-lg py-2 text-[13px] font-bold" style={where === id ? { background: "#0F1B3D", color: "#fff" } : null} onClick={() => setWhere(id)} data-paint-where={id}>{t(l)}</button>)}</div>
+              </>}
+              {mode === "move" && <>
+                <div className="text-[11.5px] font-extrabold tracking-wider mt-4 mb-1.5" style={{ color: "#B7861F" }}>{t("DIRECTION")}</div>
+                <div className="flex rounded-xl p-1 gap-1" style={{ background: "rgba(148,163,184,.14)", maxWidth: 340 }}>{[["toRack", "Store → Rack"], ["toStore", "Rack → Store"]].map(([id, l]) => <button key={id} className="flex-1 rounded-lg py-2 text-[13px] font-bold" style={dir === id ? { background: "#0F1B3D", color: "#fff" } : null} onClick={() => setDir(id)} data-paint-dir={id}>{t(l)}</button>)}</div>
+              </>}
+              {mode !== "count" && <>
+                <div className="text-[11.5px] font-extrabold tracking-wider mt-4 mb-1.5" style={{ color: "#B7861F" }}>{t("QUANTITY")}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center rounded-xl overflow-hidden border border-slate-300"><button className="px-4 py-2 text-[18px] font-bold" onClick={() => setQty(Math.max(0, q - 1))}>−</button><input type="number" className="w-20 text-center text-[18px] font-extrabold bg-transparent outline-none" value={qty} onChange={(e) => setQty(e.target.value)} data-paint-qty="1" /><button className="px-4 py-2 text-[18px] font-bold" onClick={() => setQty(q + 1)}>+</button></div>
+                  {mode === "in" && [6, 12, 24].map((n) => <button key={n} className="rounded-full border border-slate-300 px-3 py-1.5 text-[13px] font-bold" onClick={() => setQty(q + n)}>+{n}</button>)}
+                </div>
+              </>}
+              {mode === "in" && <div className="mt-3" style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 10 }}>
+                <Field label="Supplier"><input className={inputCls} value={sup.supplier} onChange={(e) => setSup({ ...sup, supplier: e.target.value })} placeholder="Corona Paints" data-paint-sup="1" /></Field>
+                <Field label="Bill / DC no."><input className={inputCls} value={sup.ref} onChange={(e) => setSup({ ...sup, ref: e.target.value })} data-paint-ref="1" /></Field>
+              </div>}
+              {mode === "count" && <div className="mt-4" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <Field label="Counted on Rack"><input type="number" className={inputCls} value={cnt.rack} onChange={(e) => setCnt({ ...cnt, rack: e.target.value })} data-paint-cr="1" /></Field>
+                <Field label="Counted in Store"><input type="number" className={inputCls} value={cnt.store} onChange={(e) => setCnt({ ...cnt, store: e.target.value })} data-paint-cs="1" /></Field>
+                <div style={{ gridColumn: "1 / -1" }}><Field label="Why different?"><input className={inputCls} value={cnt.note} onChange={(e) => setCnt({ ...cnt, note: e.target.value })} placeholder={t("Damaged, wrong entry…")} data-paint-cn="1" /></Field></div>
+              </div>}
+              {err && <div className="text-[13px] font-bold text-rose-600 mt-2">{err}</div>}
+              <div className="flex justify-end gap-2 mt-4">
+                <Btn variant="ghost" onClick={() => setItemId(null)}>{t("Clear")}</Btn>
+                <Btn onClick={save} disabled={busy || !!err || (mode !== "count" && q <= 0)}>✓ {mode === "in" ? `${t("Add")} ${q} ${t("to")} ${where === "store" ? t("Store") : t("Rack")}` : mode === "move" ? `${t("Move")} ${q}` : t("Save count")}</Btn>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+      {unknown && <PaintLinkModal code={unknown} currentUser={currentUser} onClose={() => setUnknown(null)} onLinked={(id) => { setUnknown(null); setFlash({ ok: true, text: t("Barcode linked") }); choose(id, false); }} />}
+    </Modal>
+  );
+}
+
+/* ---------- one product: boxes, barcodes, history ---------- */
+function PaintItemDetail({ id, currentUser, onClose, onScan }) {
+  useLanguage();
+  const fin = useFin();
+  const [edit, setEdit] = useState(false);
+  const it = (fin.paintItems || []).find((x) => x.id === id);
+  if (!it) return null;
+  const s = paintStockOf(fin, id);
+  const moves = (fin.paintMoves || []).filter((m) => m.itemId === id).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const since = finAddDays(todayISO(), -30);
+  const sold30 = moves.filter((m) => m.type === "sale" && m.date >= since).reduce((a, m) => a - (Number(m.rack) || 0) - (Number(m.store) || 0), 0);
+  const st = paintStatus(it, s);
+  const typeL = { opening: "Opening", in: "Stock In", transfer: "Transfer", count: "Count", sale: "Sale", void: "Bill cancelled" };
+  return (
+    <Modal title={paintName(it)} onClose={onClose} wide="lg">
+      <div className="flex flex-wrap items-center gap-2 mb-3 text-[13px] ct-t2">
+        <span>{it.company}</span>·<span>{t("Rate")} <b className="ct-h">{fmtMoney(it.rate)}</b> ({t("incl.")} {it.taxPct}% {t("tax")})</span>·<span>{t("Low level")} {it.min || 0}</span>{it.rackLoc && <>·<span>{t("Rack location")} <b>{it.rackLoc}</b></span></>}
+        <span className={`ms-auto text-[12px] font-extrabold rounded-full px-2.5 py-0.5 ${st.cls}`} style={{ background: st.bg }}>{t(st.label)}</span>
+      </div>
+      <PaintBoxes s={s} />
+      <div className="text-[12.5px] ct-t3 mt-2">{t("Sold in last 30 days")}: <b className="ct-h">{sold30}</b></div>
+      <div className="mt-3 text-[12.5px]"><b className="ct-t2">{t("Barcodes")}:</b> <span className="font-mono">{(it.barcodes || []).map((b) => b.code).join(" · ") || "—"}</span></div>
+      <div className="flex flex-wrap gap-2 mt-4">
+        <Btn small onClick={() => onScan("in", id)}>+ {t("Stock In")}</Btn>
+        <Btn small variant="ghost" onClick={() => onScan("move", id)}>⇄ {t("Store ↔ Rack")}</Btn>
+        {paintCanCount(currentUser) && <Btn small variant="ghost" onClick={() => onScan("count", id)}>🔢 {t("Count")}</Btn>}
+        <Btn small variant="ghost" onClick={() => setEdit(true)}>✎ {t("Edit")}</Btn>
+      </div>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-[12.5px] min-w-[560px]">
+          <thead><tr className="ct-t3 text-[11px] uppercase">{["Date", "Type", "Rack", "Store", "Detail", "By"].map((h) => <th key={h} className="py-1.5 pe-3 text-start font-bold">{t(h)}</th>)}</tr></thead>
+          <tbody>{moves.length === 0 ? <tr><td colSpan={6} className="py-3 ct-t3">{t("No stock entry yet.")}</td></tr> : moves.map((m) => (
+            <tr key={m.id} className="border-t border-slate-200/60">
+              <td className="py-1.5 pe-3 whitespace-nowrap">{fmtDateTime(m.at)}</td>
+              <td className="py-1.5 pe-3">{t(typeL[m.type] || m.type)}</td>
+              <td className={`py-1.5 pe-3 tabular-nums font-bold ${m.rack > 0 ? "text-emerald-600" : m.rack < 0 ? "text-rose-600" : "ct-t3"}`}>{m.rack ? (m.rack > 0 ? "+" : "") + m.rack : "—"}</td>
+              <td className={`py-1.5 pe-3 tabular-nums font-bold ${m.store > 0 ? "text-emerald-600" : m.store < 0 ? "text-rose-600" : "ct-t3"}`}>{m.store ? (m.store > 0 ? "+" : "") + m.store : "—"}</td>
+              <td className="py-1.5 pe-3">{[m.supplier, m.ref, m.note].filter(Boolean).join(" · ")}</td>
+              <td className="py-1.5 pe-3">{m.by ? m.by.name : ""}</td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+      {edit && <PaintItemModal item={it} currentUser={currentUser} onClose={() => setEdit(false)} />}
+    </Modal>
+  );
+}
+
+/* ---------- Paint Stock page ---------- */
+function PaintStockPage({ currentUser }) {
+  useLanguage();
+  const fin = useFin();
+  const [q, setQ] = useState("");
+  const [flt, setFlt] = useState("all");
+  const [modal, setModal] = useState(null);
+  const open = (m) => setModal(m);
+  function onCode(raw) {
+    const c = paintCode(raw);
+    if (!c || modal) return;
+    const it = paintFindCode(finState, c);
+    if (it) { paintBeep(true); open({ kind: "detail", id: it.id }); } else { paintBeep(false); open({ kind: "link", code: c }); }
+  }
+  usePaintGun(onCode, !modal);
+  if (!fin.loaded) return <HrLoading />;
+  const items = fin.paintItems || [];
+  const stock = paintStockMap(fin);
+  const rows = items.map((it) => { const s = stock[it.id] || { rack: 0, store: 0 }; return { it, s, st: paintStatus(it, s) }; });
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = rows.filter((r) => (flt === "all" || r.st.id === flt) && words.every((w) => `${r.it.company} ${r.it.product} ${r.it.shade} ${r.it.pack} ${(r.it.barcodes || []).map((b) => b.code).join(" ")}`.toLowerCase().includes(w)))
+    .sort((a, b) => `${a.it.product} ${a.it.shade} ${a.it.pack}`.localeCompare(`${b.it.product} ${b.it.shade} ${b.it.pack}`));
+  const sum = (k) => rows.reduce((a, r) => a + r.s[k], 0);
+  const nCodes = items.reduce((a, it) => a + (it.barcodes || []).length, 0);
+  const isAdmin = currentUser && currentUser.role === "admin";
+  const value = rows.reduce((a, r) => a + Math.max(0, r.s.rack + r.s.store) * (Number(r.it.rate) || 0), 0);
+  const cnt = (id) => rows.filter((r) => r.st.id === id).length;
+  const flts = [["all", "All", rows.length], ["low", "Low stock", cnt("low")], ["rack", "Rack empty", cnt("rack")], ["out", "Finished", cnt("out")]];
+  function searchEnter() {
+    const c = paintCode(q);
+    if (!c) return;
+    const it = paintFindCode(fin, c);
+    if (it) { setQ(""); open({ kind: "detail", id: it.id }); }
+    else if (/^\d{4,}$/.test(c)) { setQ(""); open({ kind: "link", code: c }); }
+  }
+  return (
+    <div>
+      <FinPageHead title="Paint Stock" sub={t("Rack = shop shelf · Store = godown · stock counted from every in / out entry")}
+        right={<div className="flex flex-wrap gap-2"><Btn variant="ghost" onClick={() => open({ kind: "new" })}>+ {t("New product")}</Btn><Btn variant="ghost" onClick={() => open({ kind: "scan", mode: "in" })}>{t("Stock In")}</Btn><Btn onClick={() => open({ kind: "scan", mode: "in" })} data-paint-live="1">📷 {t("Live Scan")}</Btn></div>} />
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
+        <FinKpi label="Products" value={items.length} sub={`${nCodes} ${t("barcodes")}`} />
+        <FinKpi label="On rack" value={sum("rack").toLocaleString("en-US")} sub={t("units")} />
+        <FinKpi label="In store" value={sum("store").toLocaleString("en-US")} sub={t("units")} />
+        <FinKpi label="Low / finished" value={cnt("low") + cnt("out")} tone={cnt("low") + cnt("out") ? "text-rose-500" : "ct-h"} />
+        <FinKpi label={isAdmin ? "Stock value (sale rate)" : "Rack empty"} value={isAdmin ? fmtMoney(value) : cnt("rack")} tone={!isAdmin && cnt("rack") ? "text-amber-500" : "ct-h"} sub={isAdmin ? `${cnt("rack")} ${t("rack empty")}` : t("store has, rack empty")} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <input className={`${inputCls} !w-auto flex-1`} style={{ minWidth: 220 }} placeholder={t("Search product, shade or scan a barcode…")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") searchEnter(); }} data-paint-scan="1" data-paint-search="1" />
+        {flts.map(([id, l, n]) => <button key={id} className="rounded-full px-3 py-1.5 text-[13px] font-bold border" style={flt === id ? { background: "#0F1B3D", color: "#fff", borderColor: "#0F1B3D" } : { borderColor: "rgba(148,163,184,.5)" }} onClick={() => setFlt(id)} data-paint-flt={id}>{t(l)} · {n}</button>)}
+      </div>
+      <section className="ct-card p-3 sm:p-4 overflow-x-auto">
+        {items.length === 0 ? <FinEmpty text={t("No paint product yet. Press “New product” or scan a box.")} /> : (
+          <table className="w-full text-[13px] min-w-[900px]">
+            <thead><tr className="ct-t3 text-[11px] uppercase">{["Product", "Shade", "Pack", "Company barcode", "Rack", "Store", "Total", "Rate (incl. tax)", "Status"].map((h, i) => <th key={h} className={`py-2 pe-3 font-bold ${i >= 4 && i <= 7 ? "text-end" : "text-start"}`}>{t(h)}</th>)}</tr></thead>
+            <tbody>{shown.map(({ it, s, st }) => (
+              <tr key={it.id} className="border-t border-slate-200/60 cursor-pointer hover:bg-slate-500/5" onClick={() => open({ kind: "detail", id: it.id })} data-paint-row={it.id}>
+                <td className="py-2.5 pe-3"><b className="ct-h">{it.product}</b><div className="text-[11.5px] ct-t3">{it.company}</div></td>
+                <td className="py-2.5 pe-3">{it.shade || "—"}</td>
+                <td className="py-2.5 pe-3">{it.pack}</td>
+                <td className="py-2.5 pe-3"><span className="font-mono text-[12px]">{(it.barcodes || [])[0] ? it.barcodes[0].code : "—"}</span>{(it.barcodes || []).length > 1 && <span className="ms-1.5 rounded px-1.5 text-[11px] font-bold" style={{ background: "#eef2ff", color: "#3730a3" }}>+{it.barcodes.length - 1}</span>}</td>
+                <td className="py-2.5 pe-3 text-end tabular-nums font-bold" data-paint-rack={s.rack}>{s.rack}</td>
+                <td className="py-2.5 pe-3 text-end tabular-nums font-bold" data-paint-store={s.store}>{s.store}</td>
+                <td className="py-2.5 pe-3 text-end tabular-nums font-bold">{s.rack + s.store}</td>
+                <td className="py-2.5 pe-3 text-end tabular-nums">{fmtMoney(it.rate)}</td>
+                <td className="py-2.5 pe-3"><span className={`text-[12px] font-extrabold rounded-full px-2.5 py-0.5 ${st.cls}`} style={{ background: st.bg }}>{t(st.label)}</span></td>
+              </tr>))}</tbody>
+          </table>
+        )}
+      </section>
+      <div className="text-[12px] ct-t3 mt-2">{t("Scanner gun works on this page — scan a box to open it. A new barcode asks once which product it is.")}</div>
+      {modal && modal.kind === "new" && <PaintItemModal currentUser={currentUser} onClose={() => setModal(null)} />}
+      {modal && modal.kind === "link" && <PaintLinkModal code={modal.code} currentUser={currentUser} onClose={() => setModal(null)} onLinked={(id) => setModal({ kind: "detail", id })} />}
+      {modal && modal.kind === "detail" && <PaintItemDetail id={modal.id} currentUser={currentUser} onClose={() => setModal(null)} onScan={(mode, id) => setModal({ kind: "scan", mode, id })} />}
+      {modal && modal.kind === "scan" && <PaintScanModal currentUser={currentUser} startMode={modal.mode} startItemId={modal.id || null} onClose={() => setModal(null)} />}
+    </div>
+  );
+}
+
+
+/* ============================================================
+   SR SLIP BOOKS — pre-numbered recovery receipt books printed from the system.
+   Any recovery employee can use any slip. Accounts scans the slip QR, types what
+   was written by pen, attaches the photo; a payment is saved in the customer's
+   ledger with the SR number as reference. Cash stays "with the recovery employee"
+   until the cashier receives it (then it reaches the Cash Book).
+   fin.srBooks [{ id, number SRB-001, from, to, createdAt, by, note }]
+   fin.srSlips [{ id, no, bookId, status "Entered"|"Cancelled", paymentId, customerId, customerName, amount, date,
+                  mode, chequeNo, chequeDate, bank, token, freight, city, collectorId, collectorName, photo,
+                  enteredBy, at, cancel }]
+   ============================================================ */
+const SR_PAGE_PERMS = ["srBooks"];
+function srNo(n) { return `SR-${String(n).padStart(6, "0")}`; }
+function srNum(no) { const m = String(no || "").toUpperCase().match(/^SR-?(\d{1,7})$/); return m ? Number(m[1]) : 0; }
+function srBookOf(fin, n) { return (fin.srBooks || []).find((b) => n >= b.from && n <= b.to) || null; }
+function srSlipOf(fin, no) { return (fin.srSlips || []).find((s) => s.no === no) || null; }
+function srCanEnter(user) { return hrAllow(user, "sr.enter"); }
+function srCanHandover(user) { return hrAllow(user, "sr.handover"); }
+function srBookStats(fin, b) {
+  const used = (fin.srSlips || []).filter((s) => s.bookId === b.id);
+  const entered = used.filter((s) => s.status === "Entered");
+  const nums = used.map((s) => srNum(s.no));
+  const top = nums.length ? Math.max(...nums) : b.from - 1;
+  const gaps = [];
+  for (let n = b.from; n < top; n++) if (!nums.includes(n)) gaps.push(n);
+  return { used: used.length, entered: entered.length, cancelled: used.length - entered.length, amount: roundMoney(entered.reduce((a, s) => a + (Number(s.amount) || 0), 0)), gaps, total: b.to - b.from + 1 };
+}
+// Payments still with recovery staff (cash slips the cashier has not received yet).
+function srHeld(payments) { return (payments || []).filter((p) => p.heldBy && !p.handover && Number(p.amount) > 0); }
+
+let srPendingScan = "";
+function srOpenScan(no) { srPendingScan = no; try { window.dispatchEvent(new CustomEvent("ct-sr-scan", { detail: no })); } catch {} }
+
+/* ---------- Printed blank slip (half A4) — two copies per A4 page ---------- */
+function SrSlipHalf({ no, book, company, copy }) {
+  const L = ({ l, u, f = 1 }) => (
+    <div style={{ display: "flex", alignItems: "flex-end", gap: "2mm", flex: f }}>
+      <span style={{ whiteSpace: "nowrap", fontWeight: 700 }}>{l} <span style={{ ...PD_UR, fontSize: "8.5px", color: "#64748b" }}>{u}</span></span>
+      <span style={{ flex: 1, borderBottom: "1px solid #94a3b8", height: "5mm" }} />
+    </div>
+  );
+  const Box = ({ l }) => <span style={{ display: "inline-flex", alignItems: "center", gap: "1.2mm", marginRight: "4mm" }}><span style={{ width: "3.4mm", height: "3.4mm", border: "1px solid #0f172a", borderRadius: ".6mm" }} />{l}</span>;
+  const n = srNum(no);
+  return (
+    <PdPage company={company} half footRight={no} footLeft="Scan the QR to check this payment is entered in your account · Cutting or overwriting makes this slip void">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div>
+          <div style={{ fontSize: "15px", fontWeight: 800 }}>Recovery Receipt <span style={{ ...PD_UR, fontSize: "12px", color: "#475569" }}>رسید وصولی</span></div>
+          <div style={{ color: "#64748b" }}>Book <b style={{ color: "#0f172a" }}>{book.number}</b> · slip {n - book.from + 1} of {book.to - book.from + 1}</div>
+        </div>
+        <div style={{ display: "flex", gap: "3mm", alignItems: "center" }}>
+          <div style={{ textAlign: "right" }}>
+            <span style={{ background: "#0f172a", color: "#fff", fontWeight: 800, padding: ".7mm 3.4mm .7mm 2.4mm", fontSize: "15px", clipPath: "polygon(0 0,100% 0,92% 100%,0 100%)" }}>{no}</span>
+            <div style={{ marginTop: "1.4mm" }}><span style={{ border: "1px solid #1d4ed8", color: "#1d4ed8", fontSize: "7px", fontWeight: 800, letterSpacing: ".1em", padding: ".3mm 1.4mm" }}>{copy}</span></div>
+          </div>
+          <QrSvg text={docVerifyUrl("n", no)} sizeMm={17} />
+        </div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: "3.2mm", marginTop: "3mm", fontSize: "10px" }}>
+        <div style={{ display: "flex", gap: "6mm" }}><L l="Date" u="تاریخ" /><L l="City" u="شہر" /></div>
+        <div style={{ display: "flex", gap: "6mm" }}><L l="Customer name" u="نام گاہک" f={2} /><L l="Phone" u="فون" /></div>
+        <div style={{ display: "flex", gap: "6mm" }}><L l="Amount Rs" u="رقم" /><L l="Token / Bilty" u="ٹوکن" /><L l="Freight" u="کرایہ" /></div>
+        <div style={{ display: "flex", gap: "6mm" }}><L l="Amount in words" u="رقم الفاظ میں" /></div>
+        <div style={{ display: "flex", alignItems: "center", gap: "2mm" }}><b>Mode <span style={{ ...PD_UR, fontSize: "8.5px", color: "#64748b" }}>طریقہ</span></b><Box l="Cash" /><Box l="Cheque" /><Box l="Online / Bank" /></div>
+        <div style={{ display: "flex", gap: "6mm" }}><L l="Cheque / Txn no" u="چیک نمبر" /><L l="Dated" u="تاریخ" /><L l="Bank" u="بینک" /></div>
+        <div style={{ display: "flex", gap: "6mm" }}><L l="Received by (name)" u="وصول کنندہ" /><L l="Employee no" u="ملازم نمبر" /></div>
+      </div>
+      <PdSigns items={[["Given by (customer)", "دہندہ", "", ""], ["Received by (recovery)", "وصول کنندہ", "", ""], ["Accounts entry", "اکاؤنٹس", "", ""]]} />
+    </PdPage>
+  );
+}
+function SrBookDoc({ book, company, from, to }) {
+  const a = Math.max(book.from, from || book.from), z = Math.min(book.to, to || book.to);
+  const nums = [];
+  for (let n = a; n <= z; n++) nums.push(n);
+  return (
+    <div style={{ width: "210mm", background: "#fff" }}>
+      {nums.map((n, i) => (
+        <div key={n} style={{ ...(i ? { breakBefore: "page", pageBreakBefore: "always" } : {}), height: "297mm", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+          <SrSlipHalf no={srNo(n)} book={book} company={company} copy="CUSTOMER COPY" />
+          <div style={{ height: 0, borderTop: "1px dashed #94a3b8", position: "relative" }}><span style={{ position: "absolute", left: "50%", top: "-2.2mm", transform: "translateX(-50%)", background: "#fff", padding: "0 3mm", fontSize: "8px", color: "#94a3b8" }}>✂ customer keeps the top half</span></div>
+          <SrSlipHalf no={srNo(n)} book={book} company={company} copy="OFFICE COPY" />
+        </div>
+      ))}
+    </div>
+  );
+}
+function SrBookPrint({ book, company, onClose }) {
+  const [from, setFrom] = useState(book.from);
+  const [to, setTo] = useState(book.to);
+  return (
+    <PrintDialog kind="srbook1" title={`Print ${book.number}`} subtitle={`${srNo(from)} → ${srNo(to)} · ${Math.max(0, to - from + 1)} pages (customer + office copy on each A4)`} includeDefs={[]}
+      sizeOrder={["a4slip"]} defaultSize="a4slip" copyLabels={[[1, "1 set"]]} fileName={`SR Book ${book.number} ${srNo(from)}-${srNo(to)}`} onClose={onClose}
+      renderDoc={() => (
+        <div>
+          <div className="no-print flex gap-2 items-center p-2 text-[12px]" style={{ background: "#F1F5F9" }}>
+            <span className="font-bold">{t("Pages")}</span>
+            <input type="number" className="w-24 rounded border px-2 py-1" value={from} min={book.from} max={book.to} onChange={(e) => setFrom(Math.min(Math.max(book.from, Number(e.target.value) || book.from), book.to))} />
+            <span>→</span>
+            <input type="number" className="w-24 rounded border px-2 py-1" value={to} min={book.from} max={book.to} onChange={(e) => setTo(Math.min(Math.max(book.from, Number(e.target.value) || book.to), book.to))} />
+          </div>
+          <SrBookDoc book={book} company={company} from={from} to={to} />
+        </div>
+      )} />
+  );
+}
+
+/* ---------- Make books ---------- */
+function SrNewBooksModal({ fin, currentUser, onClose }) {
+  const [f, setF] = useState({ books: 1, size: 100, note: "" });
+  const [busy, setBusy] = useState(false);
+  const last = (fin.srBooks || []).reduce((m, b) => Math.max(m, b.to), 0);
+  const lastBook = (fin.srBooks || []).reduce((m, b) => Math.max(m, Number(String(b.number).replace(/\D/g, "")) || 0), 0);
+  const nb = Math.min(Math.max(1, Number(f.books) || 1), 50), sz = Math.min(Math.max(10, Number(f.size) || 100), 500);
+  async function save() {
+    setBusy(true);
+    try {
+      await finMutate("srBooks", (list) => {
+        let top = list.reduce((m, b) => Math.max(m, b.to), 0);
+        let bn = list.reduce((m, b) => Math.max(m, Number(String(b.number).replace(/\D/g, "")) || 0), 0);
+        const out = [...list];
+        for (let i = 0; i < nb; i++) { bn += 1; out.push({ id: uid("srb"), number: `SRB-${String(bn).padStart(3, "0")}`, from: top + 1, to: top + sz, createdAt: new Date().toISOString(), by: finActor(currentUser), note: String(f.note).trim() }); top += sz; }
+        return out;
+      }, true);
+      onClose();
+    } catch (e) { console.error(e); alert(t("Could not save. Check your internet connection and try again.")); setBusy(false); }
+  }
+  return (
+    <Modal title="Make SR slip books" onClose={onClose}>
+      <div className="grid grid-cols-2 gap-x-4">
+        <Field label="How many books"><input type="number" className={inputCls} data-sr-nbooks="1" value={f.books} onChange={(e) => setF({ ...f, books: e.target.value })} /></Field>
+        <Field label="Slips in each book"><input type="number" className={inputCls} data-sr-size="1" value={f.size} onChange={(e) => setF({ ...f, size: e.target.value })} /></Field>
+      </div>
+      <Field label="Note"><input className={inputCls} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder={t("e.g. for recovery team, Dec 2026")} /></Field>
+      <div className="rounded-xl px-3.5 py-3 mb-3 text-[13px]" style={{ background: "#F1F5F9" }} data-sr-preview="1">
+        {Array.from({ length: Math.min(nb, 4) }).map((_, i) => (
+          <div key={i}><b className="ct-h">SRB-{String(lastBook + i + 1).padStart(3, "0")}</b> · {srNo(last + i * sz + 1)} → {srNo(last + (i + 1) * sz)}</div>
+        ))}
+        {nb > 4 && <div className="ct-t3">… {nb - 4} {t("more")}</div>}
+        <div className="ct-t3 mt-1">{t("Each slip prints on one A4: customer copy on top, office copy below. Numbers never repeat. Any recovery employee can use any book.")}</div>
+      </div>
+      <div className="flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={busy}>✓ {t("Make")} {nb} {nb > 1 ? t("books") : t("book")} · {nb * sz} {t("slips")}</Btn></div>
+    </Modal>
+  );
+}
+
+/* ---------- Accounts: enter a scanned slip ---------- */
+function SrEntryModal({ fin, no, customers, payments, invoices, returns, exchanges, transfers, adjustments, currentUser, savePayment, onClose }) {
+  const n = srNum(no);
+  const book = srBookOf(fin, n);
+  const used = srSlipOf(fin, no);
+  const emps = collActiveEmployees(fin);
+  const [f, setF] = useState({ customerId: "", date: todayISO(), amount: "", mode: "Cash", token: "", freight: "", city: "", chequeNo: "", chequeDate: "", bank: "", collectorId: "", note: "" });
+  const [photo, setPhoto] = useState("");
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const cust = (customers || []).find((c) => c.id === f.customerId);
+  const bal = cust ? (() => { try { return computeLedgerForCustomer(cust, invoices, payments, returns, exchanges, [], transfers, adjustments).outstanding; } catch { return null; } })() : null;
+  const gaps = book ? srBookStats(fin, book).gaps.filter((g) => g < n) : [];
+  const nextUnused = []; if (book) { for (let k = book.from; k < n; k++) if (!srSlipOf(fin, srNo(k))) nextUnused.push(k); }
+  const amt = Number(f.amount) || 0;
+  const matches = q ? (customers || []).filter((c) => `${c.name} ${c.phone || ""} ${c.code || ""} ${c.city || ""}`.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : [];
+  const bad = !book ? "This slip number is not from any SR book made in the system." : used ? `Already ${used.status === "Cancelled" ? "cancelled" : "entered"} on ${fmtDate(String(used.at).slice(0, 10))} by ${used.enteredBy ? used.enteredBy.name : ""}${used.amount ? ` · ${fmtMoney(used.amount)} · ${used.customerName}` : ""}` : "";
+  async function save() {
+    if (bad) return;
+    if (!cust) { alert(t("Choose the customer written on the slip.")); return; }
+    if (!(amt > 0)) { alert(t("Enter the amount written on the slip.")); return; }
+    if (!f.date) { alert(t("Enter the date written on the slip.")); return; }
+    if (!f.collectorId) { alert(t("Choose who received the money (recovery employee).")); return; }
+    if (f.mode === "Cheque" && !String(f.chequeNo).trim()) { alert(t("Enter the cheque number.")); return; }
+    if (f.mode === "Online / Bank" && !String(f.chequeNo).trim()) { alert(t("Enter the transaction / reference number.")); return; }
+    if (!photo) { alert(t("Attach the photo of the slip (office copy).")); return; }
+    setBusy(true);
+    try {
+      let clash = false;
+      const coll = collFields(fin, f.collectorId);
+      const payId = uid("pay");
+      const method = f.mode === "Cash" ? "Cash" : f.mode === "Cheque" ? "Cheque" : "Bank Transfer";
+      await finMutate("srSlips", (list) => {
+        if (list.some((s) => s.no === no)) { clash = true; return list; }
+        return [...list, { id: uid("srs"), no, bookId: book.id, status: "Entered", paymentId: payId, customerId: cust.id, customerName: cust.name, amount: amt, date: f.date, mode: f.mode,
+          chequeNo: String(f.chequeNo).trim(), chequeDate: f.chequeDate, bank: String(f.bank).trim(), token: String(f.token).trim(), freight: Number(f.freight) || 0, city: String(f.city).trim(),
+          collectorId: coll.collectorId, collectorName: coll.collectorName, photo, note: String(f.note).trim(), enteredBy: finActor(currentUser), at: new Date().toISOString() }];
+      }, true);
+      if (clash) { alert(t("Someone else entered this slip just now.")); onClose(); return; }
+      savePayment({
+        id: payId, customerId: cust.id, customerName: cust.name, date: f.date, amount: amt, method, promiseId: "", reference: no, srNo: no,
+        ...coll, note: `${no}${f.token ? ` · token ${f.token}` : ""}${f.mode !== "Cash" ? ` · ${f.mode} ${f.chequeNo}${f.bank ? ` ${f.bank}` : ""}` : ""}${f.note ? ` — ${f.note}` : ""}`,
+        ...(f.mode === "Cash" ? { heldBy: { empId: coll.collectorId, name: coll.collectorName } } : {}),
+        enteredBy: finActor(currentUser).name, createdAt: new Date().toISOString(),
+      });
+      onClose();
+    } catch (e) { console.error(e); alert(t("Could not save. Check your internet connection and try again.")); setBusy(false); }
+  }
+  async function cancelSlip() {
+    const reason = (prompt(t("Why is this slip cancelled? (spoiled, cutting, wrong entry…) Both copies must be returned.")) || "").trim();
+    if (!reason) return;
+    await finMutate("srSlips", (list) => (list.some((s) => s.no === no) ? list : [...list, { id: uid("srs"), no, bookId: book.id, status: "Cancelled", amount: 0, photo, enteredBy: finActor(currentUser), at: new Date().toISOString(), cancel: { reason, by: finActor(currentUser), at: new Date().toISOString() } }]), true);
+    onClose();
+  }
+  return (
+    <Modal title={`${t("Enter slip")} ${no}`} onClose={onClose} wide="xl">
+      {bad ? (
+        <div className="rounded-xl px-4 py-3 mb-3 text-[14px] font-bold text-rose-600" style={{ background: "rgba(225,29,72,.08)" }} data-sr-bad="1">✕ {t(bad)}</div>
+      ) : (
+        <div className="rounded-xl px-4 py-2.5 mb-3 text-[13px] font-bold text-emerald-700" style={{ background: "rgba(16,185,129,.1)" }} data-sr-ok="1">✓ {t("Blank slip of book")} {book.number} · {t("slip")} {n - book.from + 1} / {book.to - book.from + 1} · {t("not used before")}</div>
+      )}
+      {!bad && (
+        <div className="grid gap-5" style={{ gridTemplateColumns: "minmax(0,1fr) 380px" }}>
+          <div>
+            <div className="text-[12.5px] ct-t3 mb-2">{t("Type exactly what is written on the slip by pen.")}</div>
+            <div className="text-[11px] font-bold tracking-[.14em] ct-t3 uppercase mb-2">1 · {t("From the slip")}</div>
+            <Field label="Customer *">
+              {cust ? (
+                <div className="flex items-center gap-2"><div className={`${inputCls} flex-1`} data-sr-cust="1"><b className="ct-h">{cust.name}</b>{cust.city ? ` · ${cust.city}` : ""}{cust.phone ? ` · ${cust.phone}` : ""}</div><Btn variant="ghost" onClick={() => setF({ ...f, customerId: "" })}>{t("Change")}</Btn></div>
+              ) : (
+                <div className="relative">
+                  <input className={inputCls} placeholder={t("Type name, phone or city")} value={q} data-sr-q="1" onChange={(e) => setQ(e.target.value)} />
+                  {matches.length > 0 && <div className="absolute z-10 left-0 right-0 mt-1 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">{matches.map((c) => (
+                    <button key={c.id} type="button" className="block w-full text-start px-3 py-2 text-[13px] hover:bg-slate-50" data-sr-pick={c.name} onClick={() => { setF({ ...f, customerId: c.id, city: f.city || c.city || "" }); setQ(""); }}><b className="ct-h">{c.name}</b> <span className="ct-t3">{c.city || ""} {c.phone || ""}</span></button>
+                  ))}</div>}
+                </div>
+              )}
+              {cust && bal != null && <div className="text-[12px] ct-t3 mt-1">{t("Balance now")} <b className="ct-h">{fmtMoney(bal)}</b>{amt > 0 ? <> → {t("after this")} <b className="text-emerald-600">{fmtMoney(roundMoney(bal - amt))}</b></> : null}</div>}
+            </Field>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
+              <Field label="Date on slip *"><input type="date" className={inputCls} value={f.date} onChange={set("date")} /></Field>
+              <Field label="Amount *"><input type="number" className={`${inputCls} !text-[16px] !font-extrabold`} data-sr-amt="1" value={f.amount} onChange={set("amount")} />{amt > 0 && <div className="text-[11.5px] text-emerald-600 font-bold mt-1">{finAmountInWords(amt)}</div>}</Field>
+              <Field label="City"><input className={inputCls} value={f.city} onChange={set("city")} /></Field>
+            </div>
+            <Field label="Mode">
+              <div className="grid grid-cols-3 gap-2">{[["Cash", "💵"], ["Cheque", "🧾"], ["Online / Bank", "🏦"]].map(([m, ic]) => (
+                <button key={m} type="button" data-sr-mode={m} onClick={() => setF({ ...f, mode: m })} className="rounded-xl px-3 py-2.5 border text-[13px] font-bold text-start"
+                  style={f.mode === m ? { borderColor: "#D9A632", background: "#FFF8E6" } : { borderColor: "rgba(148,163,184,.5)" }}>{ic} {t(m)}</button>
+              ))}</div>
+            </Field>
+            {f.mode !== "Cash" && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
+                <Field label={f.mode === "Cheque" ? "Cheque no *" : "Txn / ref no *"}><input className={inputCls} data-sr-chq="1" value={f.chequeNo} onChange={set("chequeNo")} /></Field>
+                <Field label="Dated"><input type="date" className={inputCls} value={f.chequeDate} onChange={set("chequeDate")} /></Field>
+                <Field label="Bank"><input className={inputCls} value={f.bank} onChange={set("bank")} /></Field>
+              </div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4">
+              <Field label="Received by (recovery) *">
+                <select className={inputCls} value={f.collectorId} data-sr-coll="1" onChange={set("collectorId")}>
+                  <option value="">{t("— choose —")}</option>
+                  {emps.map((e) => <option key={e.id} value={e.id}>{e.name}{e.number ? ` · ${e.number}` : ""}</option>)}
+                </select>
+              </Field>
+              <Field label="Token / Bilty"><input className={inputCls} value={f.token} onChange={set("token")} /></Field>
+              <Field label="Freight"><input type="number" className={inputCls} value={f.freight} onChange={set("freight")} /></Field>
+            </div>
+            <Field label="Note"><input className={inputCls} value={f.note} onChange={set("note")} /></Field>
+            <div className="text-[11px] font-bold tracking-[.14em] ct-t3 uppercase mb-2">2 · {t("Checks")}</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[12.5px] mb-3">
+              <div className="rounded-lg px-3 py-2" style={{ background: "rgba(16,185,129,.08)" }}>✓ {t("Slip is from book")} {book.number}, {t("not used before")}</div>
+              <div className="rounded-lg px-3 py-2" style={{ background: photo ? "rgba(16,185,129,.08)" : "rgba(245,158,11,.1)" }}>{photo ? "✓" : "⚠"} {photo ? t("Photo of the slip attached") : t("Photo of the slip is required")}</div>
+              {nextUnused.length > 0 && <div className="rounded-lg px-3 py-2 text-amber-800 md:col-span-2" style={{ background: "rgba(245,158,11,.1)" }} data-sr-gap="1">⚠ {t("Earlier slips of this book are not entered yet")}: <b>{nextUnused.slice(0, 6).map(srNo).join(", ")}{nextUnused.length > 6 ? ` +${nextUnused.length - 6}` : ""}</b></div>}
+              {f.mode === "Cash" && <div className="rounded-lg px-3 py-2 md:col-span-2" style={{ background: "#F1F5F9" }}>👤 {t("Cash stays with")} <b>{f.collectorId ? (emps.find((e) => e.id === f.collectorId) || {}).name : t("the recovery employee")}</b> {t("until the cashier receives it. Then it reaches the Cash Book.")}</div>}
+            </div>
+            <div className="flex justify-between gap-2"><Btn variant="ghost" onClick={cancelSlip}>{t("Slip spoiled / cancelled")}</Btn><span className="flex gap-2"><Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={busy}>✓ {t("Save to ledger")}</Btn></span></div>
+          </div>
+          <div className="rounded-2xl p-3" style={{ background: "#F8F6F1" }}>
+            <div className="text-[11px] font-bold tracking-[.14em] ct-t3 uppercase mb-2">{t("Photo of the slip (office copy)")} *</div>
+            {photo ? <img src={photo} alt="" className="w-full rounded-xl shadow" data-sr-photo="1" /> : <div className="rounded-xl border-2 border-dashed border-slate-300 h-56 flex items-center justify-center text-[13px] ct-t3">{t("No photo yet")}</div>}
+            <label className="mt-3 inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-[13px] font-semibold ct-chip ct-h cursor-pointer">
+              <UiIcon name="image" className="w-4 h-4" />{photo ? t("Change photo") : t("Take / upload photo")}
+              <input type="file" accept="image/*" capture="environment" className="hidden" data-sr-file="1" onChange={async (e) => { const fl = e.target.files && e.target.files[0]; if (fl) { try { setPhoto(await finResizeImage(fl, 1000, 0.62)); } catch { alert(t("Could not read this image.")); } } }} />
+            </label>
+            <div className="text-[12px] ct-t3 mt-2">{t("The photo is saved with the entry and opens from the SR list and the ledger reference.")}</div>
+          </div>
+        </div>
+      )}
+      {bad && <div className="flex justify-end"><Btn variant="ghost" onClick={onClose}>Close</Btn></div>}
+    </Modal>
+  );
+}
+
+/* ---------- Cashier: receive cash from a recovery employee ---------- */
+function SrHandoverModal({ held, who, currentUser, patchPayments, onClose }) {
+  const list = held.filter((p) => p.heldBy.empId === who);
+  const [sel, setSel] = useState(() => new Set(list.map((p) => p.id)));
+  const total = roundMoney(list.filter((p) => sel.has(p.id)).reduce((a, p) => a + Number(p.amount), 0));
+  const [counted, setCounted] = useState("");
+  const name = list[0] ? list[0].heldBy.name : "";
+  function save() {
+    if (!sel.size) return;
+    if (roundMoney(Number(counted) || 0) !== total) { alert(`${t("Count the cash: it must be exactly")} ${fmtMoney(total)}.`); return; }
+    const h = { date: todayISO(), at: new Date().toISOString(), by: finActor(currentUser) };
+    patchPayments([...sel], { handover: h });
+    onClose();
+  }
+  return (
+    <Modal title={`${t("Receive cash from")} ${name}`} onClose={onClose}>
+      <div className="rounded-xl border border-slate-200 overflow-hidden mb-3">
+        {list.map((p) => (
+          <label key={p.id} className="flex items-center gap-3 px-3 py-2 border-b border-slate-100 text-[13px]">
+            <input type="checkbox" checked={sel.has(p.id)} onChange={() => { const s = new Set(sel); s.has(p.id) ? s.delete(p.id) : s.add(p.id); setSel(s); }} />
+            <span className="flex-1"><b className="ct-h">{p.srNo || p.reference}</b> · {p.customerName} <span className="ct-t3">· {fmtDate(p.date)}</span></span>
+            <b className="tabular-nums">{fmtMoney(p.amount)}</b>
+          </label>
+        ))}
+      </div>
+      <Field label={`${t("Cash counted")} (${t("must be")} ${fmtMoney(total)})`}><input type="number" className={inputCls} data-sr-counted="1" value={counted} onChange={(e) => setCounted(e.target.value)} /></Field>
+      <div className="text-[12px] ct-t3 mb-3">{t("After this the cash shows in the Cash Book today, received by")} {finActor(currentUser).name}.</div>
+      <div className="flex justify-end gap-2"><Btn variant="ghost" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={!sel.size}>✓ {t("Cash received")} · {fmtMoney(total)}</Btn></div>
+    </Modal>
+  );
+}
+
+function SrBooksPage({ currentUser, settings, customers, payments, invoices, returns, exchanges, transfers, adjustments, savePayment, patchPayments }) {
+  useLanguage();
+  const fin = useFin();
+  const [modal, setModal] = useState(null);
+  const [scan, setScan] = useState("");
+  const [tab, setTab] = useState("slips");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const open = (no) => { if (no) { setModal({ kind: "entry", no }); srPendingScan = ""; } };
+    open(srPendingScan);
+    const h = (e) => open(e.detail);
+    window.addEventListener("ct-sr-scan", h);
+    return () => window.removeEventListener("ct-sr-scan", h);
+  }, []);
+  if (!fin.loaded) return <HrLoading />;
+  const isAdmin = currentUser && currentUser.role === "admin";
+  const canEnter = srCanEnter(currentUser), canHand = srCanHandover(currentUser);
+  const books = [...(fin.srBooks || [])].sort((a, b) => b.from - a.from);
+  const slips = [...(fin.srSlips || [])].sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .filter((s) => !q || `${s.no} ${s.customerName || ""} ${s.collectorName || ""}`.toLowerCase().includes(q.toLowerCase()));
+  const held = srHeld(payments);
+  const heldBy = {};
+  held.forEach((p) => { const k = p.heldBy.empId; heldBy[k] = heldBy[k] || { name: p.heldBy.name, n: 0, amt: 0, oldest: p.date }; heldBy[k].n += 1; heldBy[k].amt = roundMoney(heldBy[k].amt + Number(p.amount)); if (p.date < heldBy[k].oldest) heldBy[k].oldest = p.date; });
+  const today = todayISO();
+  const todayList = (fin.srSlips || []).filter((s) => s.status === "Entered" && String(s.at).slice(0, 10) === today);
+  const gapsAll = books.reduce((a, b) => a + srBookStats(fin, b).gaps.length, 0);
+  function openScan() {
+    const p = finParseScan(scan);
+    const no = p && p.kind === "n" ? p.id : srNum(scan) ? srNo(srNum(scan)) : "";
+    if (!no) { alert(t("Not an SR slip number. Example: SR-000123")); return; }
+    setScan(""); setModal({ kind: "entry", no });
+  }
+  return (
+    <div>
+      <FinPageHead title="SR Slip Books" sub={t("Printed recovery receipt books · scan the slip, type it, it goes to the ledger")} right={isAdmin && <Btn onClick={() => setModal({ kind: "new" })}>+ {t("Make books")}</Btn>} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <FinKpi label="Books made" value={books.length} />
+        <FinKpi label="Entered today" value={`${todayList.length} · ${fmtMoney(todayList.reduce((a, s) => a + Number(s.amount || 0), 0))}`} tone="text-emerald-500" />
+        <FinKpi label="Skipped slips" value={gapsAll} tone={gapsAll ? "text-rose-500" : "ct-h"} />
+        <FinKpi label="Cash with recovery staff" value={fmtMoney(held.reduce((a, p) => a + Number(p.amount), 0))} tone={held.length ? "text-amber-500" : "ct-h"} />
+      </div>
+      {canEnter && (
+        <section className="ct-card p-3 sm:p-4 mb-4 flex flex-wrap items-center gap-3" data-sr-scanbox="1">
+          <b className="ct-h">📷 {t("Scan the slip QR or type its number")}</b>
+          <input className={`${inputCls} !w-64`} placeholder="SR-000123" value={scan} data-sr-scan="1" onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") openScan(); }} />
+          <Btn onClick={openScan}>{t("Open slip")}</Btn>
+          <span className="text-[12px] ct-t3">{t("The scanner at the top of the app also opens the slip directly.")}</span>
+        </section>
+      )}
+      {Object.keys(heldBy).length > 0 && (
+        <section className="ct-card p-3 sm:p-4 mb-4" data-sr-held="1" style={{ borderLeft: "4px solid #f59e0b" }}>
+          <b className="ct-h text-[14.5px]">{t("Cash with recovery staff — not received by the cashier yet")}</b>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 mt-2">
+            {Object.entries(heldBy).map(([k, x]) => (
+              <div key={k} className="rounded-xl border border-slate-200 px-3 py-2.5 flex items-center gap-3" data-sr-heldrow={x.name}>
+                <div className="flex-1"><b className="ct-h">{x.name}</b><div className="text-[12px] ct-t3">{x.n} {t("slips")} · {t("since")} {fmtDate(x.oldest)}{finDaysBetween(x.oldest, today) > 1 ? <span className="text-rose-500 font-bold"> · {finDaysBetween(x.oldest, today)} {t("days")}</span> : null}</div></div>
+                <b className="tabular-nums">{fmtMoney(x.amt)}</b>
+                {canHand && <Btn small onClick={() => setModal({ kind: "hand", who: k })}>{t("Receive cash")}</Btn>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      <FinTabs value={tab} onChange={setTab} tabs={[{ id: "slips", label: "Entered slips", count: (fin.srSlips || []).length }, { id: "books", label: "Books", count: books.length }]} />
+      {tab === "books" && (
+        <section className="ct-card p-3 sm:p-4 overflow-x-auto">
+          {books.length === 0 ? <FinEmpty text={t("No SR book made yet.")} /> : (
+            <table className="w-full text-[13px] min-w-[860px]">
+              <thead><tr className="ct-t3 text-[11px] uppercase">{["Book", "Slip numbers", "Used", "Amount", "Skipped", "Made by", ""].map((h, i) => <th key={i} className="py-2 pe-3 font-bold text-start">{t(h)}</th>)}</tr></thead>
+              <tbody>{books.map((b) => { const s = srBookStats(fin, b); return (
+                <tr key={b.id} className="border-t border-slate-200/60" data-sr-book={b.number}>
+                  <td className="py-2.5 pe-3"><b className="ct-h">{b.number}</b>{b.note && <div className="text-[11.5px] ct-t3">{b.note}</div>}</td>
+                  <td className="py-2.5 pe-3">{srNo(b.from)} → {srNo(b.to)}</td>
+                  <td className="py-2.5 pe-3"><div className="flex items-center gap-2"><div className="w-24 h-1.5 rounded-full bg-slate-200 overflow-hidden"><div style={{ width: `${Math.round((s.used / s.total) * 100)}%`, height: "100%", background: "#1d4ed8" }} /></div><span className="text-[12px]">{s.used}/{s.total}</span></div>{s.cancelled > 0 && <div className="text-[11px] text-rose-500">{s.cancelled} {t("cancelled")}</div>}</td>
+                  <td className="py-2.5 pe-3 tabular-nums font-bold">{fmtMoney(s.amount)}</td>
+                  <td className="py-2.5 pe-3">{s.gaps.length ? <span className="text-rose-500 font-bold text-[12px]" data-sr-gaps="1">{s.gaps.slice(0, 4).map(srNo).join(", ")}{s.gaps.length > 4 ? ` +${s.gaps.length - 4}` : ""}</span> : <span className="ct-t3">—</span>}</td>
+                  <td className="py-2.5 pe-3"><div className="ct-h">{b.by ? b.by.name : ""}</div><div className="text-[11.5px] ct-t3">{fmtDateTime(b.createdAt)}</div></td>
+                  <td className="py-2.5 text-end"><Btn small variant="ghost" onClick={() => setModal({ kind: "print", id: b.id })}>🖨 {t("Print book")}</Btn></td>
+                </tr>); })}</tbody>
+            </table>
+          )}
+        </section>
+      )}
+      {tab === "slips" && (
+        <section className="ct-card p-3 sm:p-4 overflow-x-auto">
+          <div className="flex justify-end mb-2"><input className={`${inputCls} !w-64`} placeholder={t("Search")} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          {slips.length === 0 ? <FinEmpty text={t("No slip entered yet.")} /> : (
+            <table className="w-full text-[13px] min-w-[980px]">
+              <thead><tr className="ct-t3 text-[11px] uppercase">{["Slip", "Customer", "Amount", "Mode", "Received by", "Cash", "Entered by", ""].map((h, i) => <th key={i} className="py-2 pe-3 font-bold text-start">{t(h)}</th>)}</tr></thead>
+              <tbody>{slips.map((s) => { const p = s.paymentId && (payments || []).find((x) => x.id === s.paymentId); return (
+                <tr key={s.id} className="border-t border-slate-200/60" data-sr-row={s.no}>
+                  <td className="py-2.5 pe-3"><b className="ct-h">{s.no}</b><div className="text-[11.5px] ct-t3">{(books.find((b) => b.id === s.bookId) || {}).number} · {s.date ? fmtDate(s.date) : ""}</div></td>
+                  <td className="py-2.5 pe-3">{s.status === "Cancelled" ? <span className="text-rose-500 font-bold">{t("Cancelled")}: {s.cancel ? s.cancel.reason : ""}</span> : <><b className="ct-h">{s.customerName}</b>{s.city ? <div className="text-[11.5px] ct-t3">{s.city}</div> : null}</>}</td>
+                  <td className="py-2.5 pe-3 tabular-nums font-bold">{s.status === "Cancelled" ? "—" : fmtMoney(s.amount)}</td>
+                  <td className="py-2.5 pe-3 text-[12.5px]">{s.mode || "—"}{s.chequeNo ? <div className="text-[11.5px] ct-t3">{s.chequeNo}{s.bank ? ` · ${s.bank}` : ""}</div> : null}</td>
+                  <td className="py-2.5 pe-3">{s.collectorName || "—"}</td>
+                  <td className="py-2.5 pe-3 text-[12px]">{s.mode !== "Cash" || s.status === "Cancelled" ? "—" : p && p.handover ? <span className="text-emerald-600 font-bold">✓ {t("With cashier")}<div className="font-normal ct-t3">{p.handover.by.name} · {fmtDate(p.handover.date)}</div></span> : <span className="text-amber-600 font-bold">{t("With")} {s.collectorName}</span>}</td>
+                  <td className="py-2.5 pe-3"><div className="ct-h">{s.enteredBy ? s.enteredBy.name : ""}</div><div className="text-[11.5px] ct-t3">{fmtDateTime(s.at)}</div></td>
+                  <td className="py-2.5 text-end">{s.photo && <Btn small variant="ghost" onClick={() => setModal({ kind: "photo", id: s.id })}>🖼</Btn>}</td>
+                </tr>); })}</tbody>
+            </table>
+          )}
+        </section>
+      )}
+      {modal && modal.kind === "new" && <SrNewBooksModal fin={fin} currentUser={currentUser} onClose={() => setModal(null)} />}
+      {modal && modal.kind === "print" && (() => { const b = books.find((x) => x.id === modal.id); return b ? <SrBookPrint book={b} company={settings} onClose={() => setModal(null)} /> : null; })()}
+      {modal && modal.kind === "entry" && (canEnter ? <SrEntryModal fin={fin} no={modal.no} customers={customers} payments={payments} invoices={invoices} returns={returns} exchanges={exchanges} transfers={transfers} adjustments={adjustments} currentUser={currentUser} savePayment={savePayment} onClose={() => setModal(null)} />
+        : <Modal title={modal.no} onClose={() => setModal(null)}><div className="text-[14px]">{t("You do not have access to enter SR slips. Ask Accounts or Admin.")}</div></Modal>)}
+      {modal && modal.kind === "hand" && <SrHandoverModal held={held} who={modal.who} currentUser={currentUser} patchPayments={patchPayments} onClose={() => setModal(null)} />}
+      {modal && modal.kind === "photo" && (() => { const s = (fin.srSlips || []).find((x) => x.id === modal.id); return s ? <Modal title={`${s.no} · ${t("slip photo")}`} onClose={() => setModal(null)} wide><img src={s.photo} alt="" className="w-full rounded-xl" /></Modal> : null; })()}
+    </div>
+  );
+}
+
+/* ---------- Customer scans the slip QR (no login) ---------- */
+function SrVerifyView({ no, settings, onOpen }) {
+  const fin = useFin();
+  if (!fin.loaded) return <VerifyShell settings={settings} tone="warn" title="Checking…" sub="Loading"><div className="h-10" /></VerifyShell>;
+  const n = srNum(no), book = srBookOf(fin, n), s = srSlipOf(fin, no);
+  if (!book) return <VerifyShell settings={settings} tone="bad" title="Slip not found" sub={no} onOpen={onOpen}><div className="text-[14px] text-slate-600">This number is not from our receipt books. Please call the office.</div></VerifyShell>;
+  if (!s) return <VerifyShell settings={settings} tone="warn" title="Not entered yet" sub={no} onOpen={onOpen}><div className="text-[14px] text-slate-600">This receipt is genuine but the office has not entered it yet. It is normally entered within one working day. If it is still not entered after that, please call the office.</div></VerifyShell>;
+  if (s.status === "Cancelled") return <VerifyShell settings={settings} tone="bad" title="Slip cancelled" sub={no} onOpen={onOpen}><div className="text-[14px] text-slate-600">This slip was cancelled ({s.cancel ? s.cancel.reason : ""}). If you paid against it, please call the office.</div></VerifyShell>;
+  return (
+    <VerifyShell settings={settings} tone="ok" title="Payment received" sub={`${no} · ${fmtDate(s.date)}`} onOpen={onOpen}>
+      <div className="text-[28px] font-black tracking-tight">{fmtMoney(s.amount)}</div>
+      <div className="text-[12px] text-slate-500 mb-3">{finAmountInWords(s.amount)}</div>
+      <VerifyRow l="Customer" v={s.customerName} strong />
+      <VerifyRow l="Mode" v={`${s.mode}${s.chequeNo ? ` · ${s.chequeNo}` : ""}${s.bank ? ` · ${s.bank}` : ""}`} />
+      <VerifyRow l="Received by" v={s.collectorName || "—"} />
+      <VerifyRow l="Entered in account" v={fmtDateTime(s.at)} />
+    </VerifyShell>
+  );
+}
+
+function PostsPage({ currentUser, branches }) {
+  useLanguage();
+  const fin = useFin();
+  const [modal, setModal] = useState(null);
+  if (!fin.loaded) return <HrLoading />;
+  const d = todayISO();
+  const brs = branches && branches.length ? branches : DEFAULT_BRANCHES;
+  const isAdmin = currentUser && currentUser.role === "admin";
+  const acting = [...(fin.acting || [])].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const al = psAlerts(fin, brs);
+  const vacant = brs.reduce((n, b) => n + PS_POSTS.filter((p) => !psHolders(b.id, p.id, d).length).length, 0);
+  async function end(a) {
+    if (!confirm(`${t("End the acting charge of")} ${a.empName}?`)) return;
+    await finMutate("acting", (l) => l.map((x) => (x.id === a.id && !x.ended ? { ...x, ended: { by: finActor(currentUser), at: new Date().toISOString() }, to: x.to > d ? finAddDays(d, -1) < x.from ? x.from : finAddDays(d, -1) : x.to } : x)), true);
+  }
+  const actState = (a) => (a.ended ? ["Ended", "ct-chip ct-t3"] : d < a.from ? ["Starts later", "bg-sky-400/15 text-sky-600"] : d > a.to ? ["Finished", "ct-chip ct-t3"] : ["Active", "bg-emerald-400/15 text-emerald-600"]);
+  return (
+    <div>
+      <FinPageHead title="Posts & Cover" sub={t("Who does which work in each branch · vacant posts go to the Manager, then Admin")} right={isAdmin && <Btn onClick={() => setModal({})}>+ {t("Give acting charge")}</Btn>} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <FinKpi label="Vacant posts" value={vacant} tone={vacant ? "text-amber-500" : "ct-h"} />
+        <FinKpi label="Acting charges today" value={acting.filter((a) => psActingOn(a, d)).length} />
+        <FinKpi label="Branches needing Manager / Cashier" value={new Set(al.posts.filter((x) => x.tone === "bad").map((x) => x.title.split(":")[0])).size} tone="text-rose-500" />
+        <FinKpi label="Work stuck over 24 hours" value={al.stuck.length} tone={al.stuck.length ? "text-rose-500" : "ct-h"} />
+      </div>
+      {brs.map((b) => {
+        const miss = PS_POSTS.filter((p) => p.need && (p.id === "manager" ? !psHolders(b.id, p.id, d).length : psCover(b.id, p.id, d).state === "admin"));
+        return (
+          <section key={b.id} className="ct-card p-3 sm:p-4 mb-4" data-ps-branch={b.name}>
+            <div className="flex items-center gap-2 mb-3"><b className="ct-h text-[15px]">{b.name}</b>
+              {miss.length ? <span className="rounded-full px-2 py-0.5 text-[11px] font-bold bg-rose-400/15 text-rose-500" data-ps-check="bad">{t("Checklist")}: {miss.map((p) => t(p.label)).join(", ")} {t("needed")}</span>
+                : <span className="rounded-full px-2 py-0.5 text-[11px] font-bold bg-emerald-400/15 text-emerald-600" data-ps-check="ok">✓ {t("Manager and Cashier covered")}</span>}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+              {PS_POSTS.map((p) => {
+                const c = psCover(b.id, p.id, d);
+                const filled = c.state === "filled";
+                return (
+                  <div key={p.id} className="rounded-xl border px-3 py-2.5" data-ps-post={p.id} data-ps-state={c.state}
+                    style={{ borderColor: filled ? "rgba(148,163,184,.45)" : c.state === "admin" ? "rgba(225,29,72,.45)" : "rgba(245,158,11,.55)", background: filled ? undefined : c.state === "admin" ? "rgba(225,29,72,.05)" : "rgba(245,158,11,.06)" }}>
+                    <div className="flex items-center gap-2"><b className="ct-h text-[13.5px]">{t(p.label)}</b>{p.need && <span className="text-[10px] font-bold ct-t3 uppercase">{t("required")}</span>}
+                      {!filled && <span className={`ms-auto rounded-full px-2 py-0.5 text-[10.5px] font-bold ${c.state === "admin" ? "bg-rose-400/15 text-rose-500" : "bg-amber-400/20 text-amber-600"}`}>{t("Vacant")}</span>}</div>
+                    {filled ? (
+                      <div className="mt-1 flex flex-wrap gap-1">{c.holders.map((h) => (
+                        <span key={h.emp.id} className={`rounded-full px-2 py-0.5 text-[11.5px] font-bold ${h.acting ? "bg-amber-400/20 text-amber-700" : "bg-emerald-400/15 text-emerald-700"}`}>{h.emp.name}{h.acting ? ` · ${t("acting till")} ${fmtDate(h.acting.to)}` : ""}</span>
+                      ))}</div>
+                    ) : (
+                      <div className="mt-1 text-[12px] ct-t2">{t("Work goes to")}: <b className="ct-h">{c.state === "manager" ? `${t("Manager")} ${c.holders.map((h) => h.emp.name).join(", ")}` : "Admin"}</b></div>
+                    )}
+                    {!filled && isAdmin && <button type="button" className="mt-1.5 text-[12px] font-bold text-sky-600" onClick={() => setModal({ branchId: brNorm(b.id), postId: p.id })}>+ {t("Give acting charge")}</button>}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+      {al.stuck.length > 0 && (
+        <section className="ct-card p-3 sm:p-4 mb-4 overflow-x-auto" data-ps-stuck="1">
+          <b className="ct-h text-[14.5px]">{t("Work stuck over 24 hours")}</b>
+          <table className="w-full text-[13px] min-w-[760px] mt-2">
+            <thead><tr className="ct-t3 text-[11px] uppercase">{["Work", "Branch", "Waiting since", "Post", "Who should do it"].map((h) => <th key={h} className="py-2 pe-3 font-bold text-start">{t(h)}</th>)}</tr></thead>
+            <tbody>{al.stuck.map((x) => (
+              <tr key={x.id} className="border-t border-slate-200/60"><td className="py-2 pe-3"><b className="ct-h">{x.what}</b><div className="text-[11.5px] ct-t3">{t(x.sub)}</div></td>
+                <td className="py-2 pe-3">{psBranchName(brs, x.branchId)}</td><td className="py-2 pe-3">{x.since ? fmtDate(String(x.since).slice(0, 10)) : "—"}</td>
+                <td className="py-2 pe-3">{x.postId === "admin" ? "Admin" : t((psPost(x.postId) || {}).label || "")}</td>
+                <td className={`py-2 pe-3 font-semibold ${x.cover.state === "filled" ? "ct-h" : "text-amber-600"}`}>{x.postId === "admin" ? "Admin" : psCoverText(x.cover, x.postId)}</td></tr>
+            ))}</tbody>
+          </table>
+        </section>
+      )}
+      <section className="ct-card p-3 sm:p-4 overflow-x-auto">
+        <b className="ct-h text-[14.5px]">{t("Acting charges")}</b>
+        {acting.length === 0 ? <FinEmpty text={t("No acting charge given yet.")} /> : (
+          <table className="w-full text-[13px] min-w-[860px] mt-2">
+            <thead><tr className="ct-t3 text-[11px] uppercase">{["Employee", "Acting as", "Branch", "Dates", "Reason", "Given by", "Status", ""].map((h, i) => <th key={i} className="py-2 pe-3 font-bold text-start">{t(h)}</th>)}</tr></thead>
+            <tbody>{acting.map((a) => { const [st, tone] = actState(a); return (
+              <tr key={a.id} className="border-t border-slate-200/60" data-act-row={a.empName}>
+                <td className="py-2 pe-3"><b className="ct-h">{a.empName}</b>{a.empNo && <div className="text-[11.5px] ct-t3">{a.empNo}</div>}</td>
+                <td className="py-2 pe-3">{t((psPost(a.postId) || {}).label || a.postId)}</td>
+                <td className="py-2 pe-3">{psBranchName(brs, a.branchId)}</td>
+                <td className="py-2 pe-3 whitespace-nowrap">{fmtDate(a.from)} → {fmtDate(a.to)}</td>
+                <td className="py-2 pe-3 ct-t2">{a.reason}</td>
+                <td className="py-2 pe-3"><div className="ct-h">{a.by ? a.by.name : "—"}</div><div className="text-[11.5px] ct-t3">{fmtDateTime(a.at)}</div></td>
+                <td className="py-2 pe-3"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${tone}`}>{t(st)}</span>{a.ended && <div className="text-[11px] ct-t3 mt-0.5">{a.ended.by.name} · {fmtDate(String(a.ended.at).slice(0, 10))}</div>}</td>
+                <td className="py-2 text-end">{isAdmin && !a.ended && d <= a.to && <Btn small variant="ghost" onClick={() => end(a)}>{t("End now")}</Btn>}</td>
+              </tr>); })}</tbody>
+          </table>
+        )}
+      </section>
+      {modal && <ActingModal fin={fin} branches={brs} initialBranch={modal.branchId} initialPost={modal.postId} currentUser={currentUser} onClose={() => setModal(null)} />}
+    </div>
+  );
+}
+
 function PurchaseOrdersPage({ currentUser, products, settings }) {
   useLanguage();
   const fin = useFin();
@@ -24254,6 +25564,7 @@ const AC_FIXED = [
   ["disc", "5.2.01", "Discounts and adjustments allowed", "expense"],
   ["bankchg", "5.2.02", "Bank charges", "expense"],
   ["bankint", "4.3.02", "Bank profit", "income"],
+  ["rcash", "1.1.09", "Cash with recovery staff", "asset"],
 ];
 function acChart(fin) {
   const m = new Map();
@@ -24309,6 +25620,11 @@ function acBuild({ fin, products, customers, invoices, payments, returns, exchan
     const acc = ensureAcc("fa:" + finAccountForPaymentMethod(settings, p.method));
     const who = p.customerName || "Customer";
     if (p.kind === "Refund") { post(p.date, paymentReceiptNo(p), `Refund · ${who}`, p.bookingId ? "adv" : "ar", acc, amt, "pay"); return; }
+    if (p.heldBy) {
+      post(p.date, p.srNo || paymentReceiptNo(p), `Recovery ${p.srNo || ""} · ${who} · with ${p.heldBy.name}`, "rcash", "ar", amt, "pay");
+      if (p.handover) post(p.handover.date, p.srNo || paymentReceiptNo(p), `Recovery cash received from ${p.heldBy.name}`, acc, "rcash", amt, "pay");
+      return;
+    }
     post(p.date, paymentReceiptNo(p), `${p.bookingId ? "Booking advance" : "Payment received"} · ${who}`, acc, p.bookingId ? "adv" : "ar", amt, "pay");
   });
   (returns || []).forEach((r) => {
