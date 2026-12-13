@@ -3358,7 +3358,7 @@ function InvoiceForm({ customers, products, drivers, bookings, invoices, payment
   const [date, setDate] = useState(editingInvoice?.date || todayISO());
   const [items, setItems] = useState(
     editingInvoice
-      ? editingInvoice.items.map((it) => ({ id: uid("it"), productId: "", name: it.name, unit: it.unit || "Bag", qty: it.qty, price: it.price, bookingLine: !!it.bookingLine }))
+      ? editingInvoice.items.map((it) => ({ id: uid("it"), productId: "", paintId: it.paintId || "", name: it.name, unit: it.unit || "Bag", qty: it.qty, price: it.price, bookingLine: !!it.bookingLine }))
       : prefill
       ? [{ id: uid("it"), productId: prefill.productId || "", name: prefill.productName || "", unit: prefill.unit || "Bag", qty: prefill.qty || 1, price: prefill.rate || 0, bookingLine: prefill.sourceType === "booking" }]
       : [{ id: uid("it"), productId: "", name: "", unit: "Bag", qty: 1, price: 0 }]
@@ -3542,7 +3542,7 @@ function InvoiceForm({ customers, products, drivers, bookings, invoices, payment
       // BUGFIX: item qty (which may be a fractional Feet/Meter/KG/Liter/
       // Sq.Ft amount) and total are rounded so the per-unit rate derived
       // later (total ÷ qty) is stable instead of drifting.
-      items: cleanItems.map((it) => ({ name: it.name, unit: it.unit || "", qty: roundQty(it.qty), price: roundMoney(it.price), total: roundMoney(roundQty(it.qty) * Number(it.price)), ...(it.bookingLine ? { bookingLine: true } : {}) })),
+      items: cleanItems.map((it) => ({ name: it.name, unit: it.unit || "", qty: roundQty(it.qty), price: roundMoney(it.price), total: roundMoney(roundQty(it.qty) * Number(it.price)), ...(it.bookingLine ? { bookingLine: true } : {}), ...(it.paintId ? { paintId: it.paintId } : {}) })),
       rickshawRent: Number(rickshawRent) || 0,
       deliveryCharges: Number(deliveryCharges) || 0,
       discount: Number(discount) || 0,
@@ -3673,6 +3673,7 @@ function InvoiceForm({ customers, products, drivers, bookings, invoices, payment
 
       <div className="text-[11px] uppercase tracking-wide font-bold text-slate-500 mb-1 mt-3">Items</div>
       <div className="text-[10px] text-slate-400 mb-2">Tip: for products sold by Feet / Meter / KG / Liter / Sq.Ft, enter Qty as the total measurable quantity (e.g. 39 for 3 pipes × 13 feet), not the piece count — this is what makes partial returns/exchanges calculate correctly.</div>
+      <InvoicePaintBar items={items} setItems={setItems} currentUser={currentUser} />
       <div className="space-y-2 mb-2">
         {items.map((it) => (
           <div key={it.id} className="flex gap-2 items-center">
@@ -9881,6 +9882,7 @@ function App() {
   }
 
   /* ---------- Invoices ---------- */
+  paintInvoices = invoices;
   function saveInvoice(inv) {
     if (invoices.some((i) => i.id === inv.id)) return; // duplicate submit
     const bookingError = validateBookingInvoice(inv, null, bookings, invoices, payments);
@@ -23690,15 +23692,33 @@ const PAINT_COMPANIES = ["Corona", "Berger", "Diamond", "Nippon", "Dulux", "ICI"
 
 function paintCode(s) { return String(s || "").replace(/\s+/g, "").toUpperCase(); }
 function paintName(it) { return it ? [it.product, it.shade, it.pack].filter(Boolean).join(" · ") : ""; }
-function paintStockMap(fin) {
+// Invoices are kept here by the App on every render, so paint stock can count what was sold.
+let paintInvoices = [];
+function paintSoldLines(invs) {
+  const out = [];
+  (invs || paintInvoices || []).forEach((inv) => {
+    if (!inv || inv.docStatus === "Cancelled") return;
+    (inv.items || []).forEach((it) => { if (it.paintId && Number(it.qty) > 0) out.push({ inv, it }); });
+  });
+  return out;
+}
+// Moves give Rack / Store. Sales are taken from the Rack first, then the Store; any shortage shows as minus on the Rack.
+function paintStockMap(fin, invs) {
   const m = {};
   (fin.paintMoves || []).forEach((mv) => {
-    const s = m[mv.itemId] || (m[mv.itemId] = { rack: 0, store: 0 });
+    const s = m[mv.itemId] || (m[mv.itemId] = { rack: 0, store: 0, sold: 0 });
     s.rack += Number(mv.rack) || 0; s.store += Number(mv.store) || 0;
+  });
+  paintSoldLines(invs).forEach(({ it }) => { const s = m[it.paintId] || (m[it.paintId] = { rack: 0, store: 0, sold: 0 }); s.sold += Number(it.qty) || 0; });
+  Object.values(m).forEach((s) => {
+    let left = s.sold;
+    const a = Math.min(left, Math.max(0, s.rack)); s.rack -= a; left -= a;
+    const b = Math.min(left, Math.max(0, s.store)); s.store -= b; left -= b;
+    s.rack -= left;
   });
   return m;
 }
-function paintStockOf(fin, id) { return paintStockMap(fin)[id] || { rack: 0, store: 0 }; }
+function paintStockOf(fin, id) { return paintStockMap(fin)[id] || { rack: 0, store: 0, sold: 0 }; }
 function paintFindCode(fin, code) {
   const c = paintCode(code);
   if (!c) return null;
@@ -23882,6 +23902,57 @@ function PaintCamera({ onCode, height = 240 }) {
   );
 }
 
+
+/* ---------- read the price label from a photo (OCR, loaded on first use) ---------- */
+function paintParseLabel(text) {
+  const lines = String(text || "").split(/\n/).map((l) => l.trim()).filter(Boolean);
+  const num = (l) => { const m = (l.match(/\d[\d,]*(\.\d{1,2})?/g) || []).sort((a, b) => b.length - a.length)[0]; if (!m) return 0; let s = m.replace(/,/g, ""); let v = Number(s); if (!s.includes(".") && s.length >= 5) v = v / 100; return v; };
+  let bIdx = lines.findIndex((l) => /B\s*\.?\s*N\s*[O0]/i.test(l) || /\d{6,}/.test(l));
+  if (bIdx < 0) bIdx = lines.findIndex((l) => /price|tax|total/i.test(l));
+  // the batch line may also carry the end of the shade ("816 B.NO.262…"): keep what comes before the batch
+  const pre = bIdx >= 0 ? lines[bIdx].split(/B\s*\.?\s*N\s*[O0]|\S*\d{6,}\S*/i)[0].replace(/(\s+[A-Za-z]{1,2})+\s*$/, "").trim() : "";
+  const head = [...(bIdx > 0 ? lines.slice(0, bIdx) : bIdx === 0 ? [] : lines.slice(0, 2)), pre].filter(Boolean).map((l) => l.replace(/[^A-Za-z0-9 \-/]/g, " ").split(/\s+/).filter((w) => w.length > 1 || /\d/.test(w)).join(" ")).filter((l) => /[A-Za-z]{3,}|\d{2,}/.test(l));
+  const shade = head.join(" ").toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).trim();
+  const find = (re) => { const l = lines.find((x) => re.test(x)); return l ? num(l.replace(re, " ")) : 0; };
+  const total = find(/t[o0]?[t1l]?a[l1]|[lt]oral/i), price = find(/pr[il1]ce/i), tax = find(/ta[xk]/i);
+  let rate = total, taxPct = 0;
+  if (price && tax) { if (!rate || Math.abs(price + tax - rate) > 2) { if (rate && Math.abs(rate - tax - price) > 2 && rate > tax) {} } taxPct = Math.round((tax / price) * 100); }
+  if (!rate && price && tax) rate = Math.round((price + tax) * 100) / 100;
+  if (taxPct < 5 || taxPct > 30) taxPct = 0;
+  return { shade, rate: Math.round(rate * 100) / 100, taxPct, batch: bIdx >= 0 ? (lines[bIdx].match(/[0-9][0-9A-Z]{5,}/) || [""])[0] : "" };
+}
+let paintTessP = null;
+function paintLoadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!paintTessP) paintTessP = new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+    s.onload = () => (window.Tesseract ? res(window.Tesseract) : rej(new Error("ocr")));
+    s.onerror = () => { paintTessP = null; rej(new Error("ocr")); };
+    document.head.appendChild(s);
+  });
+  return paintTessP;
+}
+async function paintReadLabel(file) {
+  const T = await paintLoadTesseract();
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const sc = Math.min(2, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas"); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+    const ctx = c.getContext("2d"); ctx.filter = "grayscale(1) contrast(1.4)"; ctx.drawImage(img, 0, 0, c.width, c.height);
+    const r = await Promise.race([T.recognize(c, "eng"), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 90000))]);
+    return paintParseLabel(r && r.data ? r.data.text : "");
+  } finally { URL.revokeObjectURL(url); }
+}
+// A misread shade ("Light Ferqz 451") is matched to a known shade with the same number ("Light Ferozi 451").
+function paintFixShade(items, shade) {
+  const n = (String(shade).match(/\b\d{3,4}\b/) || [])[0];
+  if (!n) return shade;
+  const hit = (items || []).find((it) => new RegExp(`\\b${n}\\b`).test(it.shade || ""));
+  return hit ? hit.shade : shade;
+}
+
 /* ---------- product form ---------- */
 function PaintItemModal({ item, code, currentUser, onClose, onSaved }) {
   useLanguage();
@@ -23893,7 +23964,29 @@ function PaintItemModal({ item, code, currentUser, onClose, onSaved }) {
   const [codes, setCodes] = useState(() => item ? (item.barcodes || []).map((b) => b.code) : code ? [paintCode(code)] : []);
   const [nc, setNc] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ocr, setOcr] = useState("");
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const allItems = fin.paintItems || [];
+  const prodNames = [...new Set(allItems.map((x) => x.product).filter(Boolean))].sort();
+  const shadeNames = [...new Set(allItems.map((x) => x.shade).filter(Boolean))].sort();
+  // Same product + packing already known → take its company, rate and tax by itself.
+  useEffect(() => {
+    if (!isNew || !f.product.trim()) return;
+    const same = allItems.find((x) => x.product.toLowerCase() === f.product.trim().toLowerCase() && x.pack === f.pack);
+    const anyP = same || allItems.find((x) => x.product.toLowerCase() === f.product.trim().toLowerCase());
+    if (!anyP) return;
+    setF((o) => ({ ...o, company: anyP.company || o.company, taxPct: anyP.taxPct != null ? anyP.taxPct : o.taxPct, rate: same && !o.rateTouched ? same.rate : o.rate, rackLoc: o.rackLoc || (same ? same.rackLoc : "") }));
+  }, [f.product, f.pack]); // eslint-disable-line
+  async function readPhoto(file) {
+    if (!file) return;
+    setOcr(t("Reading the label…"));
+    try {
+      const r = await paintReadLabel(file);
+      if (!r.shade && !r.rate) { setOcr(t("Could not read the label. Take the photo closer, only the white sticker.")); return; }
+      setF((o) => ({ ...o, shade: r.shade ? paintFixShade(allItems, r.shade) : o.shade, rate: r.rate || o.rate, rateTouched: !!r.rate || o.rateTouched, taxPct: r.taxPct || o.taxPct }));
+      setOcr(`✓ ${t("Read from label")}: ${r.shade || "—"} · ${r.rate ? fmtMoney(r.rate) : "—"} — ${t("check and correct if needed")}`);
+    } catch { setOcr(t("Label reader could not load (internet needed once).")); }
+  }
   const rate = Number(f.rate) || 0, tax = Number(f.taxPct) || 0;
   const excl = tax > 0 ? Math.round((rate / (1 + tax / 100)) * 100) / 100 : rate;
   function addCode(v) {
@@ -23923,16 +24016,22 @@ function PaintItemModal({ item, code, currentUser, onClose, onSaved }) {
   }
   return (
     <Modal title={isNew ? t("New paint product") : t("Edit paint product")} onClose={onClose} wide="lg">
+      <div className="rounded-xl px-3 py-2.5 mb-3 flex flex-wrap items-center gap-3" style={{ background: "rgba(29,78,216,.07)" }}>
+        <label className="cursor-pointer"><span className="inline-block rounded-lg px-3 py-1.5 text-[13px] font-bold text-white" style={{ background: "#1d4ed8" }}>📷 {t("Photo of label → fill shade & price")}</span><input type="file" accept="image/*" capture="environment" className="hidden" data-paint-ocr="1" onChange={(e) => { const fl = e.target.files && e.target.files[0]; e.target.value = ""; readPhoto(fl); }} /></label>
+        <span className="text-[12.5px] ct-t2" data-paint-ocrmsg="1">{ocr || t("Take the photo close, only the white price sticker.")}</span>
+      </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 12 }}>
         <Field label="Company"><input className={inputCls} list="ct-paint-cos" value={f.company} onChange={set("company")} data-paint-f="company" /></Field>
-        <Field label="Product *"><input className={inputCls} value={f.product} onChange={set("product")} placeholder="Sun Reflect Weather Barrier" data-paint-f="product" /></Field>
-        <Field label="Shade"><input className={inputCls} value={f.shade} onChange={set("shade")} placeholder="Beaver 816" data-paint-f="shade" /></Field>
+        <Field label="Product *"><input className={inputCls} list="ct-paint-prods" value={f.product} onChange={set("product")} placeholder="Sun Reflect Weather Barrier" data-paint-f="product" /></Field>
+        <Field label="Shade"><input className={inputCls} list="ct-paint-shades" value={f.shade} onChange={set("shade")} placeholder="Beaver 816" data-paint-f="shade" /></Field>
         <Field label="Packing *"><select className={inputCls} value={f.pack} onChange={set("pack")} data-paint-f="pack">{PAINT_PACKS.map((p) => <option key={p} value={p}>{p}</option>)}</select></Field>
         <Field label="Rack location"><input className={inputCls} value={f.rackLoc} onChange={set("rackLoc")} placeholder="R-3 / Shelf B" data-paint-f="rackLoc" /></Field>
         <Field label="Low stock level"><input type="number" className={inputCls} value={f.min} onChange={set("min")} data-paint-f="min" /></Field>
-        <Field label="Sale rate incl. tax (Rs) *"><input type="number" className={inputCls} value={f.rate} onChange={set("rate")} disabled={!canRate} data-paint-f="rate" /></Field>
+        <Field label="Sale rate incl. tax (Rs) *"><input type="number" className={inputCls} value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value, rateTouched: true })} disabled={!canRate} data-paint-f="rate" /></Field>
         <Field label="Sales tax %"><input type="number" className={inputCls} value={f.taxPct} onChange={set("taxPct")} disabled={!canRate} data-paint-f="tax" /></Field>
       </div>
+      <datalist id="ct-paint-prods">{prodNames.map((c) => <option key={c} value={c} />)}</datalist>
+      <datalist id="ct-paint-shades">{shadeNames.map((c) => <option key={c} value={c} />)}</datalist>
       <datalist id="ct-paint-cos">{PAINT_COMPANIES.map((c) => <option key={c} value={c} />)}</datalist>
       {rate > 0 && <div className="text-[12.5px] ct-t3 mt-2">{t("Price")}: {fmtMoney(excl)} + {t("tax")} {fmtMoney(Math.round((rate - excl) * 100) / 100)} = <b className="ct-h">{fmtMoney(rate)}</b>{!canRate && <span> · {t("Only Admin can change the rate")}</span>}</div>}
       <div className="mt-4">
@@ -23960,7 +24059,7 @@ function PaintLinkModal({ code, currentUser, onClose, onLinked }) {
   const fin = useFin();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(null);
-  const [newOpen, setNewOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(() => !(finState.paintItems || []).length);
   const c = paintCode(code);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const list = (fin.paintItems || []).filter((it) => { const s = `${it.company} ${it.product} ${it.shade} ${it.pack}`.toLowerCase(); return words.every((w) => s.includes(w)); }).slice(0, 8);
@@ -24141,9 +24240,10 @@ function PaintItemDetail({ id, currentUser, onClose, onScan }) {
   const it = (fin.paintItems || []).find((x) => x.id === id);
   if (!it) return null;
   const s = paintStockOf(fin, id);
-  const moves = (fin.paintMoves || []).filter((m) => m.itemId === id).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const sales = paintSoldLines().filter((x) => x.it.paintId === id).map(({ inv, it }) => ({ id: `s-${inv.id}-${it.name}`, at: inv.createdAt || `${inv.date}T12:00:00`, date: inv.date, type: "sale", sold: Number(it.qty) || 0, note: `${inv.number} · ${inv.customerName || ""}`, by: inv.createdBy ? { name: inv.createdBy } : null }));
+  const moves = [...(fin.paintMoves || []).filter((m) => m.itemId === id), ...sales].sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const since = finAddDays(todayISO(), -30);
-  const sold30 = moves.filter((m) => m.type === "sale" && m.date >= since).reduce((a, m) => a - (Number(m.rack) || 0) - (Number(m.store) || 0), 0);
+  const sold30 = sales.filter((m) => m.date >= since).reduce((a, m) => a + m.sold, 0);
   const st = paintStatus(it, s);
   const typeL = { opening: "Opening", in: "Stock In", transfer: "Transfer", count: "Count", sale: "Sale", void: "Bill cancelled" };
   return (
@@ -24168,8 +24268,8 @@ function PaintItemDetail({ id, currentUser, onClose, onScan }) {
             <tr key={m.id} className="border-t border-slate-200/60">
               <td className="py-1.5 pe-3 whitespace-nowrap">{fmtDateTime(m.at)}</td>
               <td className="py-1.5 pe-3">{t(typeL[m.type] || m.type)}</td>
-              <td className={`py-1.5 pe-3 tabular-nums font-bold ${m.rack > 0 ? "text-emerald-600" : m.rack < 0 ? "text-rose-600" : "ct-t3"}`}>{m.rack ? (m.rack > 0 ? "+" : "") + m.rack : "—"}</td>
-              <td className={`py-1.5 pe-3 tabular-nums font-bold ${m.store > 0 ? "text-emerald-600" : m.store < 0 ? "text-rose-600" : "ct-t3"}`}>{m.store ? (m.store > 0 ? "+" : "") + m.store : "—"}</td>
+              {m.type === "sale" ? <td colSpan={2} className="py-1.5 pe-3 tabular-nums font-bold text-rose-600">−{m.sold} {t("sold")}</td> : <><td className={`py-1.5 pe-3 tabular-nums font-bold ${m.rack > 0 ? "text-emerald-600" : m.rack < 0 ? "text-rose-600" : "ct-t3"}`}>{m.rack ? (m.rack > 0 ? "+" : "") + m.rack : "—"}</td>
+              <td className={`py-1.5 pe-3 tabular-nums font-bold ${m.store > 0 ? "text-emerald-600" : m.store < 0 ? "text-rose-600" : "ct-t3"}`}>{m.store ? (m.store > 0 ? "+" : "") + m.store : "—"}</td></>}
               <td className="py-1.5 pe-3">{[m.supplier, m.ref, m.note].filter(Boolean).join(" · ")}</td>
               <td className="py-1.5 pe-3">{m.by ? m.by.name : ""}</td>
             </tr>))}</tbody>
@@ -24254,6 +24354,75 @@ function PaintStockPage({ currentUser }) {
       {modal && modal.kind === "link" && <PaintLinkModal code={modal.code} currentUser={currentUser} onClose={() => setModal(null)} onLinked={(id) => setModal({ kind: "detail", id })} />}
       {modal && modal.kind === "detail" && <PaintItemDetail id={modal.id} currentUser={currentUser} onClose={() => setModal(null)} onScan={(mode, id) => setModal({ kind: "scan", mode, id })} />}
       {modal && modal.kind === "scan" && <PaintScanModal currentUser={currentUser} startMode={modal.mode} startItemId={modal.id || null} onClose={() => setModal(null)} />}
+    </div>
+  );
+}
+
+/* ---------- Invoice: add paint by scanning or picking the shade ---------- */
+function InvoicePaintBar({ items, setItems, currentUser }) {
+  useLanguage();
+  const fin = useFin();
+  const [q, setQ] = useState("");
+  const [unknown, setUnknown] = useState(null);
+  const [flash, setFlash] = useState(null);
+  function add(id) {
+    const it = (finState.paintItems || []).find((x) => x.id === id);
+    if (!it) return;
+    setItems((prev) => {
+      const i = prev.findIndex((x) => x.paintId === id);
+      if (i >= 0) return prev.map((x, k) => (k === i ? { ...x, qty: (Number(x.qty) || 0) + 1 } : x));
+      const line = { id: uid("it"), productId: "", paintId: id, name: [it.product, it.shade].filter(Boolean).join(" · "), unit: it.pack, qty: 1, price: Number(it.rate) || 0 };
+      const blank = prev.findIndex((x) => !x.name && !x.productId && !x.paintId);
+      return blank >= 0 ? prev.map((x, k) => (k === blank ? line : x)) : [...prev, line];
+    });
+    setFlash(paintName(it));
+  }
+  function onCode(raw) {
+    const c = paintCode(raw);
+    if (!c || unknown) return;
+    const it = paintFindCode(finState, c);
+    if (it) { paintBeep(true); add(it.id); } else { paintBeep(false); setUnknown(c); }
+  }
+  usePaintGun(onCode, !unknown);
+  if (!fin.loaded || !(fin.paintItems || []).length) return null;
+  const stock = paintStockMap(fin);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const sugg = words.length ? (fin.paintItems || []).filter((it) => words.every((w) => `${it.product} ${it.shade} ${it.pack} ${it.company}`.toLowerCase().includes(w))).slice(0, 8) : [];
+  const lines = items.filter((x) => x.paintId);
+  function enter() {
+    const c = paintCode(q);
+    const byCode = c && paintFindCode(fin, c);
+    if (byCode) { setQ(""); add(byCode.id); return; }
+    if (sugg[0]) { setQ(""); add(sugg[0].id); return; }
+    if (/^\d{5,}$/.test(c)) { setQ(""); setUnknown(c); }
+  }
+  return (
+    <div className="rounded-xl border px-3 py-2.5 mb-2" style={{ borderColor: "rgba(29,78,216,.35)", background: "rgba(29,78,216,.04)" }} data-paint-bar="1">
+      <div className="flex flex-wrap items-center gap-2">
+        <b className="text-[12.5px]" style={{ color: "#1d4ed8" }}>🎨 {t("Paint")}</b>
+        <div className="relative flex-1" style={{ minWidth: 220 }}>
+          <input className={inputCls} placeholder={t("Scan the box, or type product / shade…")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); enter(); } }} data-paint-scan="1" data-paint-inv="1" />
+          {sugg.length > 0 && (
+            <div className="absolute z-30 left-0 right-0 mt-1 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">
+              {sugg.map((it) => { const s = stock[it.id] || { rack: 0, store: 0 }; return (
+                <button key={it.id} type="button" className="w-full text-start px-3 py-2 border-t first:border-t-0 border-slate-100 hover:bg-amber-50 flex justify-between gap-3 text-[13px]" onClick={() => { setQ(""); add(it.id); }} data-paint-sugg={it.id}>
+                  <span><b className="text-slate-900">{it.product}</b> · {it.shade} · {it.pack}</span>
+                  <span className="text-slate-500 whitespace-nowrap">{fmtMoney(it.rate)} · {t("Rack")} {s.rack} · {t("Store")} {s.store}</span>
+                </button>); })}
+            </div>
+          )}
+        </div>
+        {flash && <span className="text-[12px] font-bold text-emerald-600">✓ {flash}</span>}
+      </div>
+      {lines.length > 0 && (
+        <div className="mt-2 space-y-0.5" data-paint-lines="1">
+          {lines.map((ln) => { const s = stock[ln.paintId] || { rack: 0, store: 0 }; const qn = Number(ln.qty) || 0;
+            const short = qn > s.rack + s.store, fromStore = !short && qn > s.rack;
+            return <div key={ln.id} className="text-[12px] flex justify-between gap-2"><span className="text-slate-600">{ln.name} · {ln.unit} × {qn}</span>
+              <span className={`font-bold ${short ? "text-rose-600" : fromStore ? "text-amber-600" : "text-slate-500"}`}>{short ? `⚠ ${t("Stock short!")} (${s.rack + s.store} ${t("in hand")})` : fromStore ? `${qn - Math.max(0, s.rack)} ${t("pcs to bring from store")}` : `${t("Rack")} ${s.rack} · ${t("Store")} ${s.store}`}</span></div>; })}
+        </div>
+      )}
+      {unknown && <PaintLinkModal code={unknown} currentUser={currentUser} onClose={() => setUnknown(null)} onLinked={(id) => { setUnknown(null); add(id); }} />}
     </div>
   );
 }
